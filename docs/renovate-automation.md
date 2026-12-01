@@ -10,20 +10,21 @@ pull requests only after those branches pass repository validation.
 The automation uses two GitHub Actions workflows:
 
 1. `renovate.yaml` runs Renovate manually, creates candidate branches, and re-evaluates held security branches after each run.
-2. `renovate-pr-opener.yaml` validates candidate branches, opens pull requests after successful validation, and deletes rejected branches when no pull request exists. It runs on every branch push and can also be dispatched on a specific branch, which is how held branches are re-evaluated. Refs outside `renovate/**` are ignored, and a pull request is only published for the commit that validation evaluated.
+2. `renovate-pr-opener.yaml` validates candidate branches, opens pull requests after successful validation, and deletes rejected branches when no pull request exists. It runs on every branch push and can also be dispatched on a specific branch, which is how held branches are re-evaluated. Refs outside `renovate/**` are ignored. Current workflow runs check that the branch still points at the validated commit before opening a pull request.
 
 ## Branch lifecycle
 
 1. The Renovate workflow is triggered manually on `main`.
-2. Renovate creates `renovate/**` branches but does not open pull requests
-   until their status checks are green; the opener workflow validates each
-   branch and creates the pull request within the same run.
+2. Renovate creates `renovate/**` branches. For security updates, Renovate
+   waits for dashboard approval before opening a pull request; the opener
+   workflow independently validates each branch and opens approved updates.
 3. The PR opener workflow validates the pushed `renovate/**` branch and checks
    whether an open pull request already exists.
 4. If validation succeeds and no open pull request already exists, the opener
    workflow opens the pull request.
-5. If validation fails, the opener workflow deletes the branch unless an open
-   pull request already exists or the update is held for human review.
+5. If validation fails or the security gate rejects an update, the opener
+   workflow deletes the branch unless an open pull request already exists or
+   the update is held for human review.
 6. After the run, the Renovate workflow re-evaluates every held security
    branch, so updates waiting for a CVSS score are re-checked instead of
    staying frozen (see "Unclear CVSS scores").
@@ -40,10 +41,8 @@ The state of an existing pull request is handled as follows:
   which restarts validation.
 - `vulnerabilityAlerts.recreateWhen: always` allows Renovate to propose the
   same closed security update again instead of treating it as permanently
-  dismissed. When the retained branch is unchanged and not conflicted,
-  Renovate recreates the pull request without a new push; that branch already
-  passed validation. When the branch no longer exists, the fresh branch
-  restarts validation.
+  dismissed. A retained branch without an open pull request is re-evaluated
+  after Renovate runs; a fresh branch starts validation on push.
 
 ## Pull requests
 
@@ -68,7 +67,7 @@ All Renovate branches are checked with:
 Security branches use the `renovate/security/**` prefix and run the Go
 vulnerability gate before those checks, so the gate's verdict is recorded
 even when the update later fails vendoring. The gate wrapper reports its
-outcome as an exit status: `0` approved, `1` rejected, `2` scan failure,
+outcome as an exit status: `0` approved, `1` rejected, `2` scan or gate failure,
 and `3` held for human review. Branches that change Go module files run
 `govulncheck` against both:
 
@@ -104,15 +103,21 @@ Go module files and skip the Go vulnerability gate. GitHub's Dependabot alert
 for the action justifies the update, and the change is limited to workflow
 files.
 
-If either check fails, the PR opener workflow deletes the rejected branch when no pull request is already open.
+If either check rejects an update, the PR opener workflow deletes the branch
+when no pull request is already open. Rejection is a normal workflow outcome,
+not a failed run. Scan and other unexpected errors still fail the run.
+If a pull request is already open, a later rejection or hold leaves it open
+and its workflow run is green. Reviewers must check the latest gate decision;
+a green run alone does not establish that an existing pull request passed.
 
 ### Unclear CVSS scores
 
 When no fixed CVE meets the threshold and at least one CVSS score is
-unclear, the gate cannot decide automatically. The validation fails with a
-dedicated status, which keeps the branch alive (cleanup is skipped) and
-stops both the opener workflow and Renovate's `status-success` policy from
-opening a pull request. This hold only applies when the sanity check
+unclear, the gate cannot decide automatically. The workflow records a
+dedicated hold status, keeps the branch alive (cleanup is skipped), and
+does not open a pull request. Renovate's `approval` policy also prevents it
+from opening a pull request automatically just because the workflow succeeded.
+This hold only applies when the sanity check
 passed: a branch that introduces reachable vulnerabilities is rejected and
 cleaned up like any other false alarm, even if it also fixes an unclear
 one.
@@ -139,8 +144,9 @@ The Renovate workflow therefore dispatches the PR opener on every held
 security branch after Renovate finishes — a branch with no open pull request
 and no validation already in progress. Branches created before the PR opener
 grew its `workflow_dispatch` trigger cannot be dispatched; their latest
-validation run is re-run instead, but only while the branch still points at
-the commit that run validated, so a moved branch is left to a newer run. A
+validation run is re-run instead, but only if the branch still points at
+the commit that run validated when checked. A branch can still move after
+that check, and an older workflow may not have the publication guard. A
 re-evaluation picks up CVSS scores published since the hold: the gate then
 either approves the update, rejects it so cleanup removes the branch and the
 issue closes itself, or holds it again with a refreshed issue. If the branch
@@ -151,9 +157,9 @@ the pull request to a run that validates the new tip.
 
 A security update can pass the gate and still fail automated validation —
 for example when a major bump changes an API and vendoring or the build
-breaks. A scan failure is tracked the same way: when a `govulncheck` scan
-cannot complete, for example because the update breaks compilation of the
-scanned code, the gate cannot evaluate the update at all. Such updates
+breaks. A scan or gate execution failure is tracked the same way: when a
+`govulncheck` scan cannot complete or the gate cannot produce a valid
+decision, it cannot evaluate the update. Such updates
 need human work, so the `security-intervention-tracker` job maintains one
 `[renovate-security-intervention] <branch>` issue per failing branch:
 
@@ -185,12 +191,13 @@ result. Artifacts are retained for seven days.
 
 ## Renovate configuration
 
-`renovate.json` targets only `main`, enables the Go module and GitHub Actions
-managers, and uses `prCreation: status-success`. Vulnerability alerts use the
-`security/` branch prefix and the same PR-creation policy. A pull request is
-therefore never created before the branch's validation workflow succeeds: the
-opener creates it during the validation run, and Renovate itself would only
-create one after the same green status checks, so the two can never race.
+`renovate.json` targets only `main` and enables the Go module and GitHub
+Actions managers. Vulnerability alerts use the `security/` branch prefix and
+`prCreation: approval`: Renovate creates the branch but does not create its
+pull request without dashboard approval. The opener creates the pull request
+after the security gate and validation succeed, including when a held branch
+is re-evaluated. Dashboard approval is a manual override and can bypass the
+opener's gate, just like opening a pull request manually.
 Branch topics include the dependency and target version. Renovate rebases an
 existing branch only when it is conflicted, and closed security pull requests
 are recreated on later Renovate runs.

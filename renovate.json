@@ -29,7 +29,7 @@
   "vulnerabilityAlerts": {
     "enabled": true,
     "additionalBranchPrefix": "security/",
-    "prCreation": "status-success",
+    "prCreation": "approval",
     "recreateWhen": "always"
   },
   "osvVulnerabilityAlerts": true,

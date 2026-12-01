@@ -57,16 +57,40 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p "${ARTIFACT_DIR}"
-          if ! git diff --quiet "${BASE_REF}...HEAD" -- go.mod go.sum vendor; then
-            set +e
-            ./hack/renovate-security-gate.sh 7.0 2>&1 | tee "${ARTIFACT_DIR}/security-gate.log"
-            status="${PIPESTATUS[0]}"
-            set -e
-            echo "gate_status=${status}" >> "${GITHUB_OUTPUT}"
-            exit "${status}"
-          else
+          if git diff --quiet "${BASE_REF}...HEAD" -- go.mod go.sum vendor; then
             echo "Security update does not change Go module files; skipping the Go vulnerability gate." | tee "${ARTIFACT_DIR}/security-gate.log"
             echo "gate_status=skipped" >> "${GITHUB_OUTPUT}"
+          else
+            diff_status="$?"
+            if [[ "${diff_status}" != "1" ]]; then
+              echo "Failed to check security update changes (status ${diff_status})." >&2
+              exit "${diff_status}"
+            fi
+            set +e
+            ./hack/renovate-security-gate.sh 7.0 2>&1 | tee "${ARTIFACT_DIR}/security-gate.log"
+            statuses=("${PIPESTATUS[@]}")
+            set -e
+            status="${statuses[0]}"
+            if [[ "${statuses[1]}" != "0" ]]; then
+              echo "Failed to write the security gate log." >&2
+              exit 1
+            fi
+            case "${status}" in
+              0|1|3)
+                if [[ "$(tail -n 1 "${GITHUB_OUTPUT}")" != "gate_status=${status}" ]]; then
+                  echo "Security gate exited without a confirmed decision." >&2
+                  exit 1
+                fi
+                ;;
+              2)
+                echo "gate_status=2" >> "${GITHUB_OUTPUT}"
+                exit 2
+                ;;
+              *)
+                echo "Security gate failed with unexpected status ${status}." >&2
+                exit 1
+                ;;
+            esac
           fi
 
       - name: Upload security gate artifacts
@@ -79,6 +103,7 @@ jobs:
           retention-days: 7
 
       - name: Validate vendoring and Go version
+        if: steps.security.outputs.gate_status != '1' && steps.security.outputs.gate_status != '3'
         run: |
           make vendor
           make check-go-version
@@ -86,7 +111,7 @@ jobs:
 
   open-pr:
     needs: validate
-    if: needs.validate.result == 'success'
+    if: needs.validate.result == 'success' && (!startsWith(github.ref, 'refs/heads/renovate/security/') || needs.validate.outputs.gate_status == '0' || needs.validate.outputs.gate_status == 'skipped')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -171,7 +196,7 @@ jobs:
 
   cleanup:
     needs: [validate, open-pr]
-    if: always() && startsWith(github.ref, 'refs/heads/renovate/') && (needs.validate.result == 'failure' || needs.open-pr.result == 'failure') && needs.validate.outputs.needs_review != 'true'
+    if: always() && startsWith(github.ref, 'refs/heads/renovate/') && (needs.validate.result == 'failure' || needs.open-pr.result == 'failure' || (needs.validate.result == 'success' && needs.validate.outputs.gate_status == '1')) && needs.validate.outputs.needs_review != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -324,8 +349,8 @@ jobs:
                 printf 'update needs manual work before it can be merged.\n\n'
               else
                 printf 'The security\n'
-                printf 'gate could not evaluate the update because a govulncheck scan\n'
-                printf 'failed, for example when the update breaks compilation, so the\n'
+                printf 'gate could not evaluate the update because a scan or gate\n'
+                printf 'execution failed, for example when the update breaks compilation, so the\n'
                 printf 'update needs manual work before it can be merged.\n\n'
               fi
               if [[ -n "${SECURITY_SUMMARY}" ]]; then

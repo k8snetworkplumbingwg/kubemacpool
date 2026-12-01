@@ -62,7 +62,10 @@ type SecurityGateResult struct {
 	NeedsReview     bool             `json:"needs_review"`
 }
 
-var errNeedsReview = errors.New("security gate needs human review")
+var (
+	errNeedsReview = errors.New("security gate needs human review")
+	errRejected    = errors.New("security gate failed")
+)
 
 type cvssResolver interface {
 	CVSSScore(ctx context.Context, cve string) (float64, error)
@@ -642,13 +645,13 @@ func runWithResolver(args []string, resolver cvssResolver) error {
 	}
 
 	if !result.SanityPassed {
-		return errors.New("security gate failed")
+		return errRejected
 	}
 	if result.NeedsReview {
 		return errNeedsReview
 	}
 	if !result.ThresholdPassed {
-		return errors.New("security gate failed")
+		return errRejected
 	}
 	return nil
 }
@@ -659,6 +662,9 @@ func main() {
 		if errors.Is(err, errNeedsReview) {
 			os.Exit(3)
 		}
-		os.Exit(1)
+		if errors.Is(err, errRejected) {
+			os.Exit(1)
+		}
+		os.Exit(2)
 	}
 }

@@ -78,8 +78,9 @@ jobs:
           # Renovate pushes a branch only when its content changes, so a held
           # security branch (kept because a fixed CVE has no CVSS score yet)
           # never triggers the PR opener on its own again. Re-evaluate every
-          # held branch: a security branch with no open pull request and no
-          # validation already in progress.
+          # held branch: a security branch with no open pull request, no
+          # merged pull request at its tip, and no validation already in
+          # progress.
           for branch in $(gh api --paginate 'repos/{owner}/{repo}/branches?per_page=100' \
               --jq '.[].name | select(startswith("renovate/security/"))'); do
             if [[ "$(gh pr list --head "${branch}" --state open --json number --jq 'length')" != "0" ]]; then
@@ -92,6 +93,20 @@ jobs:
               --json status --jq '.[0].status // ""')"
             if [[ "${latest_status}" == "queued" || "${latest_status}" == "in_progress" ]]; then
               echo "${branch}: a validation run is already ${latest_status}."
+              continue
+            fi
+
+            # A merged pull request also leaves its branch without an open
+            # one, but its update already landed on main — a squash merge
+            # even keeps the branch commit out of main's history. Renovate
+            # moves the branch tip when it re-proposes the dependency, so
+            # an unchanged tip whose update was merged is not re-evaluated:
+            # that would only re-open the merged update.
+            branch_tip="$(gh api "repos/{owner}/{repo}/branches/${branch//\//%2F}" --jq .commit.sha)"
+            if [[ "$(gh pr list --head "${branch}" --state merged \
+                --json headRefOid \
+                --jq "[.[] | select(.headRefOid == \"${branch_tip}\")] | length")" != "0" ]]; then
+              echo "${branch}: tip ${branch_tip} was already merged; nothing to re-evaluate."
               continue
             fi
 
@@ -114,7 +129,6 @@ jobs:
                 echo "${branch}: no previous validation run to re-run; skipping."
                 continue
               fi
-              branch_tip="$(gh api "repos/{owner}/{repo}/branches/${branch//\//%2F}" --jq .commit.sha)"
               if [[ "${branch_tip}" != "${latest_head_sha}" ]]; then
                 echo "${branch}: moved to ${branch_tip} since run ${latest_run_id} validated ${latest_head_sha}; leaving it to a newer run."
                 continue

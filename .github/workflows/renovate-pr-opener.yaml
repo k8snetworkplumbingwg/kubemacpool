@@ -138,6 +138,18 @@ jobs:
             exit 0
           fi
 
+          # A merged pull request no longer appears in the open list, but its
+          # update already landed on main — a squash merge even keeps this
+          # commit out of main's history. Renovate moves the branch tip when
+          # it re-proposes the dependency, so a tip whose update was already
+          # merged must not be published again.
+          if [[ "$(gh pr list --head "${GITHUB_REF_NAME}" --state merged \
+              --json headRefOid \
+              --jq "[.[] | select(.headRefOid == \"${GITHUB_SHA}\")] | length")" != "0" ]]; then
+            echo "${GITHUB_REF_NAME} at ${GITHUB_SHA} was already merged; not opening a duplicate pull request."
+            exit 0
+          fi
+
           if [[ "$(gh pr list --head "${GITHUB_REF_NAME}" --state open --json number --jq 'length')" == "0" ]]; then
             SUBJECT="$(git log -1 --pretty=%s)"
             COMMIT_BODY="$(git log -1 --pretty=%b | grep -v '^Signed-off-by:' || true)"

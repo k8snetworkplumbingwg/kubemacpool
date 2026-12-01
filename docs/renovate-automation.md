@@ -10,7 +10,7 @@ pull requests only after those branches pass repository validation.
 The automation uses two GitHub Actions workflows:
 
 1. `renovate.yaml` runs Renovate manually, creates candidate branches, and re-evaluates held security branches after each run.
-2. `renovate-pr-opener.yaml` validates candidate branches, opens pull requests after successful validation, and deletes rejected branches when no pull request exists. It runs on every branch push and can also be dispatched on a specific branch, which is how held branches are re-evaluated. Refs outside `renovate/**` are ignored. Current workflow runs check that the branch still points at the validated commit before opening a pull request.
+2. `renovate-pr-opener.yaml` validates candidate branches, opens pull requests after successful validation, and deletes rejected branches when no pull request exists. It runs on every branch push and can also be dispatched on a specific branch, which is how held branches are re-evaluated. Refs outside `renovate/**` are ignored. Current workflow runs check that the branch still points at the validated commit, and that the validated commit was not already merged, before opening a pull request.
 
 ## Branch lifecycle
 
@@ -27,13 +27,20 @@ The automation uses two GitHub Actions workflows:
    the update is held for human review.
 6. After the run, the Renovate workflow re-evaluates every held security
    branch, so updates waiting for a CVSS score are re-checked instead of
-   staying frozen (see "Unclear CVSS scores").
+   staying frozen (see "Unclear CVSS scores"). Branches whose update already
+   landed through a merged pull request are skipped.
 
 The state of an existing pull request is handled as follows:
 
 - If an open pull request already exists for a Renovate branch, the PR opener
   still validates pushes to that branch, does not create a duplicate pull
   request, and refreshes the pull-request body with the latest CVSS summary.
+- If a pull request for a branch was merged (usually as a squash merge), the
+  branch is left behind without an open pull request, so it looks like a held
+  one. The re-evaluation skips such a branch, and the opener refuses to
+  publish a tip that a merged pull request already carried, so a lingering
+  merged branch cannot re-open its update. Renovate moves the branch tip
+  when it re-proposes the dependency, which restarts validation on push.
 - If a security pull request is manually closed and its branch was deleted,
   the next Renovate run creates a fresh branch, which restarts validation.
 - If a security pull request is manually closed but its branch remains and is
@@ -141,8 +148,12 @@ Held branches are re-evaluated on every Renovate run. Renovate itself pushes
 a branch only when its content changes, and a held branch is deliberately
 kept, so waiting for Renovate alone would never run the gate on it again.
 The Renovate workflow therefore dispatches the PR opener on every held
-security branch after Renovate finishes — a branch with no open pull request
-and no validation already in progress. Branches created before the PR opener
+security branch after Renovate finishes — a branch with no open pull request,
+no merged pull request at its current tip, and no validation already in
+progress. The merged-tip exclusion matters because merging (often as a squash
+merge) leaves the branch behind: without it, the branch would look exactly
+like a held one and re-evaluation would re-open the merged update.
+Branches created before the PR opener
 grew its `workflow_dispatch` trigger cannot be dispatched; their latest
 validation run is re-run instead, but only if the branch still points at
 the commit that run validated when checked. A branch can still move after
@@ -151,7 +162,8 @@ re-evaluation picks up CVSS scores published since the hold: the gate then
 either approves the update, rejects it so cleanup removes the branch and the
 issue closes itself, or holds it again with a refreshed issue. If the branch
 moved since the re-run's original commit, the opener stands down and leaves
-the pull request to a run that validates the new tip.
+the pull request to a run that validates the new tip. The opener likewise
+stands down when the validated tip was already merged.
 
 ### Updates that fail validation
 

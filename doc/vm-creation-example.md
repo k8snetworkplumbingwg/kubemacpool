@@ -34,6 +34,11 @@ the main plugin configure does not have MAC filter on the interface.
 
 ## Allocate a MAC addresses to a VirtualMachine
 
+KubeMacPool accepts at most 256 networks and 256 interfaces per VirtualMachine
+create or update request, matching KubeVirt's API schema limits. Requests exceeding
+either limit are rejected before any MAC addresses are allocated.
+VMs being deleted bypass these checks and MAC allocation so cleanup is not blocked.
+
 Create the VirtualMachine with 1 secondary NIC:
 
 ```yaml

@@ -43,6 +43,12 @@ import (
 
 var log = logf.Log.WithName("Webhook mutatevirtualmachines")
 
+// Match the MaxItems limits on Networks and Interfaces in kubevirt.io/api/core/v1.
+const (
+	maxNetworks   = 256
+	maxInterfaces = 256
+)
+
 type virtualMachineAnnotator struct {
 	client      client.Client
 	decoder     admission.Decoder
@@ -82,6 +88,25 @@ func (a *virtualMachineAnnotator) Handle(ctx context.Context, req admission.Requ
 		const errMsg = "virtual machine template is nil, ignoring virtual machine"
 		logger.Info(errMsg)
 		return admission.Allowed(errMsg)
+	}
+
+	if pool_manager.IsVirtualMachineDeletionInProgress(virtualMachine) {
+		const msg = "virtual machine is being deleted, skipping MAC allocation"
+		logger.V(1).Info(msg)
+		return admission.Allowed(msg)
+	}
+
+	vmSpec := &virtualMachine.Spec.Template.Spec
+	if len(vmSpec.Networks) > maxNetworks {
+		errMsg := fmt.Sprintf("virtual machine has %d networks, maximum supported is %d", len(vmSpec.Networks), maxNetworks)
+		logger.Info(errMsg)
+		return admission.Denied(errMsg)
+	}
+	if len(vmSpec.Domain.Devices.Interfaces) > maxInterfaces {
+		errMsg := fmt.Sprintf("virtual machine has %d interfaces, maximum supported is %d",
+			len(vmSpec.Domain.Devices.Interfaces), maxInterfaces)
+		logger.Info(errMsg)
+		return admission.Denied(errMsg)
 	}
 
 	isNotDryRun := (req.DryRun == nil || *req.DryRun == false)

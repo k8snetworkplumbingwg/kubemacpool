@@ -1,4 +1,10 @@
-# Example - Allocating MAC addresses to a Pod
+# Example - Pod MAC collision detection
+
+KubeMacPool no longer allocates or reserves MAC addresses for Pods. Pod MACs are
+assigned by the CNI or specified by the user. KubeMacPool detects collisions
+after creation and reports them through events and metrics, subject to the
+[Pod collision detection switch](./opt-modes.md#collision-detection).
+KubeVirt launcher Pods remain excluded.
 
 ## Create a a bridge on the node
 
@@ -43,9 +49,7 @@ spec:
 EOF
 ```
 
-**Note:** the project supports only json configuration for `k8s.v1.cni.cncf.io/networks`, network list will be ignored
-
-## Allocate a MAC addresses to a Pod
+## Specify a MAC address for a Pod
 
 Create the Pod definition:
 ```yaml
@@ -55,7 +59,7 @@ kind: Pod
 metadata:
   name: samplepod
   annotations:
-    k8s.v1.cni.cncf.io/networks: '[{ "name": "ovs-conf"}]'
+    k8s.v1.cni.cncf.io/networks: '[{"name":"ovs-conf","mac":"02:00:00:00:00:02"}]'
 spec:
   containers:
   - name: samplepod
@@ -69,10 +73,10 @@ Check Pod deployment:
 kubectl get pod samplepod -oyaml
 ```
 
-The networks annotation need to contains now a MAC address field
+KubeMacPool leaves the networks annotation unchanged:
 ```yaml
-k8s.v1.cni.cncf.io/networks: [{"name":"ovs-conf","namespace":"default","mac":"02:00:00:00:00:02"}]
+k8s.v1.cni.cncf.io/networks: '[{"name":"ovs-conf","mac":"02:00:00:00:00:02"}]'
 ```
 
-MAC address can be also set manually by the user using the MAC field in the annotation.
-If the MAC is already in used the system will reject it even if the MAC address is outside of the range.
+Duplicate Pod MACs are not rejected at admission. Collisions are reported after
+creation.

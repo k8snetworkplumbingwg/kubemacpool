@@ -254,7 +254,7 @@ spec:
   template:
     metadata:
       annotations:
-        description: KubeMacPool manages MAC allocation to Pods and VMs
+        description: KubeMacPool manages MAC allocation to VMs
       labels:
         app: kubemacpool
         control-plane: mac-controller-manager

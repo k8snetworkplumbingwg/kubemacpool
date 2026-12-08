@@ -15,3 +15,12 @@ trace_context:
         secret: FULLSEND_TRACE_SIGNING_KEY
     verification_keys:
         active: QXTydQyCAZIt8jYQKb94vPTUvg1z73gWwM1LvZsIXwY=
+agents:
+    - name: review
+      # Reviews, including re-reviews after fixes, require a human /fs-review.
+      trigger: >-
+        event.transition.kind == "comment_added"
+        && has(event.entity.linked_change_proposal)
+        && has(event.transition.comment.command)
+        && event.transition.comment.command == "/fs-review"
+        && event.actor.kind == "human"

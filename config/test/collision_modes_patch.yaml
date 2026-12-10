@@ -1,0 +1,6 @@
+- op: add
+  path: /spec/template/spec/containers/0/args/-
+  value: "--pod-collision-opt-mode=opt-out"
+- op: add
+  path: /spec/template/spec/containers/0/args/-
+  value: "--vmi-collision-opt-mode=opt-out"

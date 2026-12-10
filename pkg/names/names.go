@@ -20,6 +20,12 @@ const OPENSHIFT_RUNLABEL = "openshift.io/run-level"
 
 const WAIT_TIME_ARG = "wait-time"
 
+const POD_COLLISION_OPT_MODE_ARG = "pod-collision-opt-mode"
+const VMI_COLLISION_OPT_MODE_ARG = "vmi-collision-opt-mode"
+
+const POD_COLLISION_NAMESPACE_LABEL = "kubemacpool.io/pod-collision-detection"
+const VMI_COLLISION_NAMESPACE_LABEL = "kubemacpool.io/vmi-collision-detection"
+
 const MAC_RANGE_CONFIGMAP = "kubemacpool-mac-range-config"
 
 // Relationship labels

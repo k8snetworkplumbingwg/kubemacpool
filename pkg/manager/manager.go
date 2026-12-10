@@ -67,7 +67,9 @@ type KubeMacPoolManager struct {
 	waitingTime              int                // Duration in second to free macs of allocated vms that failed to start.
 	runtimeManager           manager.Manager    // Delegated controller-runtime manager
 	// tlsConfig contains TLS settings for servers (e.g.: webhook and metrics servers)
-	tlsConfig kmptls.Config
+	tlsConfig           kmptls.Config
+	podCollisionOptMode poolmanager.OptMode
+	vmiCollisionOptMode poolmanager.OptMode
 }
 
 func NewKubeMacPoolManager(
@@ -75,6 +77,7 @@ func NewKubeMacPoolManager(
 	podName string,
 	metricsAddr string,
 	waitingTime int,
+	podCollisionOptMode, vmiCollisionOptMode poolmanager.OptMode,
 	tlsConfig kmptls.Config,
 ) *KubeMacPoolManager {
 	kubemacpoolManager := &KubeMacPoolManager{
@@ -86,6 +89,8 @@ func NewKubeMacPoolManager(
 		metricsAddr:              metricsAddr,
 		waitingTime:              waitingTime,
 		tlsConfig:                tlsConfig,
+		podCollisionOptMode:      podCollisionOptMode,
+		vmiCollisionOptMode:      vmiCollisionOptMode,
 	}
 
 	signal.Notify(kubemacpoolManager.stopSignalChannel, os.Interrupt, os.Kill)
@@ -130,7 +135,9 @@ func (k *KubeMacPoolManager) Run(rangeStart, rangeEnd net.HardwareAddr) error {
 			k.podNamespace,
 			isKubevirtInstalled,
 			k.waitingTime,
-			poolmanager.WithTLSConfig(k.tlsConfig))
+			poolmanager.WithTLSConfig(k.tlsConfig),
+			poolmanager.WithPodCollisionOptMode(k.podCollisionOptMode),
+			poolmanager.WithVMICollisionOptMode(k.vmiCollisionOptMode))
 		if err != nil {
 			return errors.Wrap(err, "unable to create pool manager")
 		}

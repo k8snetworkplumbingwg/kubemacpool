@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"reflect"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -579,8 +580,77 @@ func setVMWebhookOptMode(optMode string) error {
 	return setWebhookOptMode(vmNamespaceOptInLabel, optMode)
 }
 
-func setPodWebhookOptMode(optMode string) error {
-	return setWebhookOptMode(podNamespaceOptInLabel, optMode)
+func setPodCollisionOptMode(optMode string) error {
+	return setCollisionOptMode(names.POD_COLLISION_OPT_MODE_ARG, optMode)
+}
+
+func setVMICollisionOptMode(optMode string) error {
+	return setCollisionOptMode(names.VMI_COLLISION_OPT_MODE_ARG, optMode)
+}
+
+func setCollisionOptMode(flagName, optMode string) error {
+	if optMode != optInMode && optMode != optOutMode {
+		return fmt.Errorf("undefined collision detection opt-mode %s", optMode)
+	}
+	By(fmt.Sprintf("Setting %s to %s in the manager Deployment", flagName, optMode))
+	var generation int64
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		deployment, err := testClient.K8sClient.AppsV1().Deployments(managerNamespace).Get(
+			context.Background(), names.MANAGER_DEPLOYMENT, metav1.GetOptions{})
+		if err != nil {
+			return fmt.Errorf("failed to get Deployment %s/%s: %w", managerNamespace, names.MANAGER_DEPLOYMENT, err)
+		}
+		for i := range deployment.Spec.Template.Spec.Containers {
+			container := &deployment.Spec.Template.Spec.Containers[i]
+			if container.Name != deploymentContainerName {
+				continue
+			}
+			flagPrefix := "--" + flagName + "="
+			var args []string
+			for _, arg := range container.Args {
+				if !strings.HasPrefix(arg, flagPrefix) {
+					args = append(args, arg)
+				}
+			}
+			args = append(args, flagPrefix+optMode)
+			container.Args = args
+			updated, err := testClient.K8sClient.AppsV1().Deployments(managerNamespace).Update(
+				context.Background(), deployment, metav1.UpdateOptions{})
+			if err != nil {
+				return fmt.Errorf("failed to update Deployment %s/%s: %w", managerNamespace, deployment.Name, err)
+			}
+			generation = updated.Generation
+			return nil
+		}
+		return fmt.Errorf("manager container not found in Deployment %s", deployment.Name)
+	})
+	if err != nil {
+		return fmt.Errorf("failed to set collision opt-mode %s=%s: %w", flagName, optMode, err)
+	}
+	Eventually(func(g Gomega) {
+		deployment, err := testClient.K8sClient.AppsV1().Deployments(managerNamespace).Get(
+			context.Background(), names.MANAGER_DEPLOYMENT, metav1.GetOptions{})
+		g.Expect(err).ToNot(HaveOccurred())
+		g.Expect(deployment.Status.ObservedGeneration).To(BeNumerically(">=", generation))
+		replicas := ptr.Deref(deployment.Spec.Replicas, 1)
+		g.Expect(deployment.Status.UpdatedReplicas).To(Equal(replicas))
+		g.Expect(deployment.Status.Replicas).To(Equal(replicas))
+		g.Expect(deployment.Status.AvailableReplicas).To(Equal(replicas))
+	}).WithTimeout(deploymentAvailableTimeout).WithPolling(deploymentUpdateInterval).Should(Succeed(),
+		"manager Deployment should finish rolling out the collision opt-mode")
+	return nil
+}
+
+func optInNamespaceForPodCollisionDetection(namespace string) {
+	Expect(addLabelsToNamespace(namespace, map[string]string{names.POD_COLLISION_NAMESPACE_LABEL: "enabled"})).To(Succeed())
+}
+
+func optInNamespaceForVMICollisionDetection(namespace string) {
+	Expect(addLabelsToNamespace(namespace, map[string]string{names.VMI_COLLISION_NAMESPACE_LABEL: "enabled"})).To(Succeed())
+}
+
+func optOutNamespaceForVMICollisionDetection(namespace string) {
+	Expect(addLabelsToNamespace(namespace, map[string]string{names.VMI_COLLISION_NAMESPACE_LABEL: "disabled"})).To(Succeed())
 }
 
 func optInNamespaceForPods(namespace string) {

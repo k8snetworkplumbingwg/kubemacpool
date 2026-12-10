@@ -32,7 +32,7 @@ type MockPoolManager struct {
 	collisionMapUpdates          []collisionMapUpdate
 }
 
-func (m *MockPoolManager) IsVirtualMachineManaged(namespace string) (bool, error) {
+func (m *MockPoolManager) IsVMIManagedForCollisionDetection(namespace string) (bool, error) {
 	m.isVirtualMachineManagedCalls = append(m.isVirtualMachineManagedCalls, namespace)
 	if m.managedNamespaces == nil {
 		return true, nil
@@ -40,7 +40,7 @@ func (m *MockPoolManager) IsVirtualMachineManaged(namespace string) (bool, error
 	return m.managedNamespaces[namespace], nil
 }
 
-func (m *MockPoolManager) IsPodManaged(namespace string) (bool, error) {
+func (m *MockPoolManager) IsPodManagedForCollisionDetection(namespace string) (bool, error) {
 	m.isPodManagedCalls = append(m.isPodManagedCalls, namespace)
 	if m.managedNamespaces == nil {
 		return true, nil

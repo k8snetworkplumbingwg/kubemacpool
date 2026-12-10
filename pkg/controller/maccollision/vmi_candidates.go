@@ -85,7 +85,7 @@ func filterManagedVMIs(candidates []*kubevirtv1.VirtualMachineInstance, knownMan
 			continue
 		}
 
-		isManaged, err := poolManager.IsVirtualMachineManaged(candidate.Namespace)
+		isManaged, err := poolManager.IsVMIManagedForCollisionDetection(candidate.Namespace)
 		if err != nil {
 			logger.Error(err, "Failed to check if VMI namespace is managed, including in collisions",
 				"namespace", candidate.Namespace, "vmi", candidate.Name)

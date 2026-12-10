@@ -11,6 +11,11 @@ images:
 - name: quay.io/kubevirt/kubemacpool
   newName: registry:5000/kubevirt/kubemacpool
 patches:
+  - path: collision_modes_patch.yaml
+    target:
+      kind: Deployment
+      name: kubemacpool-mac-controller-manager
+      namespace: kubemacpool-system
   - path: manager_image_patch.yaml
     target:
       kind: Deployment

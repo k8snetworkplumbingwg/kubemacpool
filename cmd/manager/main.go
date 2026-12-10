@@ -154,7 +154,10 @@ func runKubemacpoolManager() {
 	var logType, metricsAddr string
 	var waitingTime int
 	var tlsMinVersion, tlsCiphers, tlsGroups string
+	var podCollisionMode, vmiCollisionMode string
 
+	flag.StringVar(&podCollisionMode, names.POD_COLLISION_OPT_MODE_ARG, "opt-out", "Pod collision detection namespace mode (opt-in/opt-out).")
+	flag.StringVar(&vmiCollisionMode, names.VMI_COLLISION_OPT_MODE_ARG, "opt-out", "VMI collision detection namespace mode (opt-in/opt-out).")
 	flag.StringVar(&metricsAddr, "metrics-addr", ":8443", "The address the metric endpoint binds to.")
 	flag.StringVar(&logType, "v", "production", "Log type (debug/production).")
 	flag.IntVar(&waitingTime, names.WAIT_TIME_ARG, 600, "waiting time to release the mac if object was not created")
@@ -174,6 +177,17 @@ func runKubemacpoolManager() {
 	ctrl.SetLogger(zap.New(zap.UseDevMode(logType != "production")))
 
 	log := ctrl.Log.WithName("runKubemacpoolManager")
+
+	podCollisionOptMode, err := parseCollisionOptMode(podCollisionMode)
+	if err != nil {
+		log.Error(err, "Invalid "+names.POD_COLLISION_OPT_MODE_ARG)
+		os.Exit(1)
+	}
+	vmiCollisionOptMode, err := parseCollisionOptMode(vmiCollisionMode)
+	if err != nil {
+		log.Error(err, "Invalid "+names.VMI_COLLISION_OPT_MODE_ARG)
+		os.Exit(1)
+	}
 
 	podNamespace, ok := os.LookupEnv("POD_NAMESPACE")
 	if !ok {
@@ -205,12 +219,24 @@ func runKubemacpoolManager() {
 		os.Exit(1)
 	}
 
-	kubemacpoolManager := manager.NewKubeMacPoolManager(podNamespace, podName, metricsAddr, waitingTime, *tlsConfig)
+	kubemacpoolManager := manager.NewKubeMacPoolManager(podNamespace, podName, metricsAddr, waitingTime,
+		podCollisionOptMode, vmiCollisionOptMode, *tlsConfig)
 
 	err = kubemacpoolManager.Run(rangeStart, rangeEnd)
 	if err != nil {
 		log.Error(err, "Failed to run the kubemacpool manager")
 		os.Exit(1)
+	}
+}
+
+func parseCollisionOptMode(value string) (poolmanager.OptMode, error) {
+	switch value {
+	case "opt-in":
+		return poolmanager.OptInMode, nil
+	case "opt-out":
+		return poolmanager.OptOutMode, nil
+	default:
+		return "", fmt.Errorf("invalid collision opt-mode %q: expected opt-in or opt-out", value)
 	}
 }
 

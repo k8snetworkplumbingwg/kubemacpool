@@ -57,6 +57,8 @@ var log = logf.Log.WithName("PoolManager")
 var now = func() time.Time { return time.Now() }
 
 type PoolManager struct {
+	podCollisionOptMode    OptMode
+	vmiCollisionOptMode    OptMode
 	cachedKubeClient       client.Client
 	kubeClient             client.Client
 	rangeStart             net.HardwareAddr // fist mac in range
@@ -110,6 +112,14 @@ func WithTLSConfig(tlsConfig kmptls.Config) poolManagerOption {
 	}
 }
 
+func WithPodCollisionOptMode(mode OptMode) poolManagerOption {
+	return func(p *PoolManager) { p.podCollisionOptMode = mode }
+}
+
+func WithVMICollisionOptMode(mode OptMode) poolManagerOption {
+	return func(p *PoolManager) { p.vmiCollisionOptMode = mode }
+}
+
 func NewPoolManager(
 	kubeClient client.Client,
 	cachedKubeClient client.Client,
@@ -124,16 +134,18 @@ func NewPoolManager(
 ) {
 	// Create PoolManager struct with empty ranges initially
 	poolManger := &PoolManager{
-		cachedKubeClient: cachedKubeClient,
-		kubeClient:       kubeClient,
-		isKubevirt:       kubevirtExist,
-		managerNamespace: managerNamespace,
-		podToMacPoolMap:  map[string]map[string]string{},
-		macPoolMap:       macMap{},
-		poolMutex:        sync.Mutex{},
-		rangeMutex:       sync.RWMutex{},
-		waitTime:         waitTime,
-		collisionGauge:   NewCollisionGauge(),
+		podCollisionOptMode: OptOutMode,
+		vmiCollisionOptMode: OptOutMode,
+		cachedKubeClient:    cachedKubeClient,
+		kubeClient:          kubeClient,
+		isKubevirt:          kubevirtExist,
+		managerNamespace:    managerNamespace,
+		podToMacPoolMap:     map[string]map[string]string{},
+		macPoolMap:          macMap{},
+		poolMutex:           sync.Mutex{},
+		rangeMutex:          sync.RWMutex{},
+		waitTime:            waitTime,
+		collisionGauge:      NewCollisionGauge(),
 	}
 
 	for _, opt := range opts {

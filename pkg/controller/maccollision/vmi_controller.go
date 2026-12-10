@@ -47,8 +47,8 @@ var log = logf.Log.WithName("MACCollision Controller")
 // PoolManagerInterface defines the methods required by collision reconcilers.
 type PoolManagerInterface interface {
 	IsKubevirtEnabled() bool
-	IsVirtualMachineManaged(namespace string) (bool, error)
-	IsPodManaged(namespace string) (bool, error)
+	IsVMIManagedForCollisionDetection(namespace string) (bool, error)
+	IsPodManagedForCollisionDetection(namespace string) (bool, error)
 	UpdateCollisionsMap(objectRef pool_manager.ObjectReference, collisions map[string][]pool_manager.ObjectReference)
 }
 
@@ -158,7 +158,7 @@ func (r *VMIReconciler) Reconcile(ctx context.Context, req reconcile.Request) (r
 	}
 
 	// Check if namespace is managed by kubemacpool
-	isManaged, err := r.poolManager.IsVirtualMachineManaged(vmi.Namespace)
+	isManaged, err := r.poolManager.IsVMIManagedForCollisionDetection(vmi.Namespace)
 	if err != nil {
 		logger.Error(err, "Failed to check if namespace is managed")
 		return reconcile.Result{}, errors.Wrapf(err, "failed to check if namespace %s is managed", vmi.Namespace)

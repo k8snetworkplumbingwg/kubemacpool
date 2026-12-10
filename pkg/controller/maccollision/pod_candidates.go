@@ -71,7 +71,7 @@ func filterCollisionCandidatePods(pods []*corev1.Pod, reconciledNamespace string
 			continue
 		}
 
-		managed, err := poolManager.IsPodManaged(p.Namespace)
+		managed, err := poolManager.IsPodManagedForCollisionDetection(p.Namespace)
 		if err != nil {
 			logger.Error(err, "Failed to check if pod namespace is managed, including in collisions",
 				"namespace", p.Namespace, "pod", p.Name)

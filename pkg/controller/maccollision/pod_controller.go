@@ -152,7 +152,7 @@ func (r *PodReconciler) Reconcile(ctx context.Context, req reconcile.Request) (r
 		return reconcile.Result{}, nil
 	}
 
-	isManaged, err := r.poolManager.IsPodManaged(pod.Namespace)
+	isManaged, err := r.poolManager.IsPodManagedForCollisionDetection(pod.Namespace)
 	if err != nil {
 		logger.Error(err, "Failed to check if namespace is managed")
 		return reconcile.Result{}, errors.Wrapf(err, "failed to check if namespace %s is managed", pod.Namespace)

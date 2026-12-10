@@ -373,24 +373,22 @@ var _ = Describe("Pod MAC Collision Detection",
 			notManagedNamespace := TestNamespace
 
 			BeforeEach(func() {
-				By("Setting pod webhook to opt-in mode")
-				Expect(setPodWebhookOptMode(optInMode)).To(Succeed(),
-					"should set pod opt-mode to opt-in in mutatingwebhookconfiguration")
+				By("Setting Pod collision detection to opt-in mode")
+				Expect(setPodCollisionOptMode(optInMode)).To(Succeed())
 			})
 
 			AfterEach(func() {
 				cleanupTestPodsInNamespaces(testNamespaces)
 
-				By("Restoring pod webhook to opt-out mode")
-				Expect(setPodWebhookOptMode(optOutMode)).To(Succeed(),
-					"should restore pod opt-mode to opt-out in mutatingwebhookconfiguration")
+				By("Restoring Pod collision detection to opt-out mode")
+				Expect(setPodCollisionOptMode(optOutMode)).To(Succeed())
 			})
 
 			Context("and both Pods are created in an opted-in namespace", func() {
 				var nadName string
 
 				BeforeEach(func() {
-					optInNamespaceForPods(managedNamespace)
+					optInNamespaceForPodCollisionDetection(managedNamespace)
 
 					nadName = randName("br")
 					Expect(createNetworkAttachmentDefinition(managedNamespace, nadName)).To(Succeed())
@@ -434,7 +432,7 @@ var _ = Describe("Pod MAC Collision Detection",
 				var nadName string
 
 				BeforeEach(func() {
-					optInNamespaceForPods(managedNamespace)
+					optInNamespaceForPodCollisionDetection(managedNamespace)
 
 					nadName = randName("br")
 					Expect(createNetworkAttachmentDefinition(notManagedNamespace, nadName)).To(Succeed())

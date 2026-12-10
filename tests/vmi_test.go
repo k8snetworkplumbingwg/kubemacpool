@@ -527,9 +527,10 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 
 			Context("When running in opt-in mode", Label("vmi-opt-in"), func() {
 				BeforeEach(func() {
-					By("setting vm webhook to not accept all namespaces unless they include opt-in label")
-					err := setVMWebhookOptMode(optInMode)
-					Expect(err).ToNot(HaveOccurred(), "should set opt-mode to mutatingwebhookconfiguration")
+					DeferCleanup(func() {
+						Expect(setVMICollisionOptMode(optOutMode)).To(Succeed())
+					})
+					Expect(setVMICollisionOptMode(optInMode)).To(Succeed())
 				})
 
 				Context("VMI collision detection in opted-in namespace", func() {
@@ -541,7 +542,7 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 						var nadName string
 
 						BeforeEach(func() {
-							optInNamespaceForVMs(managedNamespace)
+							optInNamespaceForVMICollisionDetection(managedNamespace)
 							allocatedMac = "02:00:00:11:22:33"
 							nadName = randName("br")
 							Expect(createNetworkAttachmentDefinition(managedNamespace, nadName)).To(Succeed())
@@ -578,7 +579,7 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 						var nadName string
 
 						BeforeEach(func() {
-							optInNamespaceForVMs(managedNamespace)
+							optInNamespaceForVMICollisionDetection(managedNamespace)
 							nadName = randName("br")
 							Expect(createNetworkAttachmentDefinition(notManagedNamespace, nadName)).To(Succeed())
 							Expect(createNetworkAttachmentDefinition(managedNamespace, nadName)).To(Succeed())
@@ -618,8 +619,7 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 
 			Context("When running in opt-out mode", Label("vmi-opt-out"), func() {
 				BeforeEach(func() {
-					By("setting vm webhook to accept all namespaces unless they include opt-out label")
-					Expect(setVMWebhookOptMode(optOutMode)).To(Succeed(), "should set opt-mode to mutatingwebhookconfiguration")
+					Expect(setVMICollisionOptMode(optOutMode)).To(Succeed())
 				})
 
 				Context("and VMIs are created in a non-opted-out namespace", func() {
@@ -665,7 +665,7 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 						const sharedMAC = "02:00:00:88:99:aa"
 
 						By("Opting out OtherTestNamespace to make it unmanaged")
-						optOutNamespaceForVMs(OtherTestNamespace)
+						optOutNamespaceForVMICollisionDetection(OtherTestNamespace)
 
 						By("Creating VMI in unmanaged (opted-out) namespace")
 						vmiUnmanaged := NewVMI(OtherTestNamespace, "test-vmi-unmanaged",

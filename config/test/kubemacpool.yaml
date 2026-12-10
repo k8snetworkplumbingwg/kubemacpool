@@ -277,6 +277,8 @@ spec:
       - args:
         - --v=debug
         - --wait-time=300
+        - --pod-collision-opt-mode=opt-out
+        - --vmi-collision-opt-mode=opt-out
         command:
         - /manager
         env:

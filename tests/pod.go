@@ -63,25 +63,25 @@ func NewCollisionPod(namespace, name string, opts ...PodOption) *corev1.Pod {
 }
 
 func getPodEvents(namespace, podName string) (*corev1.EventList, error) {
-	return testClient.K8sClient.CoreV1().Events(namespace).List(context.TODO(), metav1.ListOptions{
+	return testClient.K8sClient.CoreV1().Events(namespace).List(context.Background(), metav1.ListOptions{
 		FieldSelector: fmt.Sprintf("involvedObject.name=%s,involvedObject.kind=Pod", podName),
 	})
 }
 
 func cleanupTestPodsInNamespaces(namespaces []string) {
 	for _, namespace := range namespaces {
-		podList, err := testClient.K8sClient.CoreV1().Pods(namespace).List(context.TODO(), metav1.ListOptions{})
+		podList, err := testClient.K8sClient.CoreV1().Pods(namespace).List(context.Background(), metav1.ListOptions{})
 		Expect(err).ToNot(HaveOccurred())
 
 		for i := range podList.Items {
-			err = testClient.K8sClient.CoreV1().Pods(namespace).Delete(context.TODO(), podList.Items[i].Name, metav1.DeleteOptions{})
+			err = testClient.K8sClient.CoreV1().Pods(namespace).Delete(context.Background(), podList.Items[i].Name, metav1.DeleteOptions{})
 			if err != nil {
 				continue
 			}
 		}
 
 		Eventually(func() int {
-			list, listErr := testClient.K8sClient.CoreV1().Pods(namespace).List(context.TODO(), metav1.ListOptions{})
+			list, listErr := testClient.K8sClient.CoreV1().Pods(namespace).List(context.Background(), metav1.ListOptions{})
 			Expect(listErr).ToNot(HaveOccurred())
 			return len(list.Items)
 		}).WithTimeout(podCollisionCleanupTimeout).WithPolling(podCollisionCleanupInterval).Should(Equal(0),

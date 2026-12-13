@@ -88,11 +88,11 @@ var _ = Describe("MAC Collision Alerts", Label(CollisionAlertsLabel), Serial, Or
 
 	AfterEach(func() {
 		vmiList := &kubevirtv1.VirtualMachineInstanceList{}
-		Expect(testClient.CRClient.List(context.TODO(), vmiList)).To(Succeed())
+		Expect(testClient.CRClient.List(context.Background(), vmiList)).To(Succeed())
 
 		for i := range vmiList.Items {
 			vmiObject := &vmiList.Items[i]
-			err := testClient.CRClient.Delete(context.TODO(), vmiObject)
+			err := testClient.CRClient.Delete(context.Background(), vmiObject)
 			if err != nil && !apierrors.IsNotFound(err) {
 				Expect(err).ToNot(HaveOccurred())
 			}
@@ -100,7 +100,7 @@ var _ = Describe("MAC Collision Alerts", Label(CollisionAlertsLabel), Serial, Or
 
 		Eventually(func() []kubevirtv1.VirtualMachineInstance {
 			vmiList := &kubevirtv1.VirtualMachineInstanceList{}
-			Expect(testClient.CRClient.List(context.TODO(), vmiList)).To(Succeed())
+			Expect(testClient.CRClient.List(context.Background(), vmiList)).To(Succeed())
 			return vmiList.Items
 		}).WithTimeout(timeout).WithPolling(pollingInterval).Should(HaveLen(0), "failed to remove all VMI objects")
 	})
@@ -119,23 +119,23 @@ var _ = Describe("MAC Collision Alerts", Label(CollisionAlertsLabel), Serial, Or
 		vmi1a := NewVMI(TestNamespace, "test-alert-1a",
 			WithInterface(newInterface(nadName1, mac1)),
 			WithNetwork(newNetwork(nadName1)))
-		Expect(testClient.CRClient.Create(context.TODO(), vmi1a)).To(Succeed())
+		Expect(testClient.CRClient.Create(context.Background(), vmi1a)).To(Succeed())
 
 		vmi1b := NewVMI(TestNamespace, "test-alert-1b",
 			WithInterface(newInterface(nadName2, mac1)),
 			WithNetwork(newNetwork(nadName2)))
-		Expect(testClient.CRClient.Create(context.TODO(), vmi1b)).To(Succeed())
+		Expect(testClient.CRClient.Create(context.Background(), vmi1b)).To(Succeed())
 
 		// Set 2: vmi2a and vmi2b collide on mac2
 		vmi2a := NewVMI(TestNamespace, "test-alert-2a",
 			WithInterface(newInterface(nadName1, mac2)),
 			WithNetwork(newNetwork(nadName1)))
-		Expect(testClient.CRClient.Create(context.TODO(), vmi2a)).To(Succeed())
+		Expect(testClient.CRClient.Create(context.Background(), vmi2a)).To(Succeed())
 
 		vmi2b := NewVMI(TestNamespace, "test-alert-2b",
 			WithInterface(newInterface(nadName2, mac2)),
 			WithNetwork(newNetwork(nadName2)))
-		Expect(testClient.CRClient.Create(context.TODO(), vmi2b)).To(Succeed())
+		Expect(testClient.CRClient.Create(context.Background(), vmi2b)).To(Succeed())
 
 		waitForVMIsRunning([]vmiReference{
 			{vmi1a.Namespace, vmi1a.Name},
@@ -148,9 +148,9 @@ var _ = Describe("MAC Collision Alerts", Label(CollisionAlertsLabel), Serial, Or
 		expectAlertFiring(prometheusClient, collisionAlertName)
 
 		By("Step 4: Removing 1 VMI from first collision set (mac1 collision cleared)")
-		Expect(testClient.CRClient.Delete(context.TODO(), vmi1a)).To(Succeed())
+		Expect(testClient.CRClient.Delete(context.Background(), vmi1a)).To(Succeed())
 		Eventually(func() bool {
-			return apierrors.IsNotFound(testClient.CRClient.Get(context.TODO(), client.ObjectKey{
+			return apierrors.IsNotFound(testClient.CRClient.Get(context.Background(), client.ObjectKey{
 				Namespace: vmi1a.Namespace,
 				Name:      vmi1a.Name,
 			}, &kubevirtv1.VirtualMachineInstance{}))
@@ -160,9 +160,9 @@ var _ = Describe("MAC Collision Alerts", Label(CollisionAlertsLabel), Serial, Or
 		expectAlertFiring(prometheusClient, collisionAlertName)
 
 		By("Step 6: Removing 1 VMI from second collision set (all collisions cleared)")
-		Expect(testClient.CRClient.Delete(context.TODO(), vmi2a)).To(Succeed())
+		Expect(testClient.CRClient.Delete(context.Background(), vmi2a)).To(Succeed())
 		Eventually(func() bool {
-			return apierrors.IsNotFound(testClient.CRClient.Get(context.TODO(), client.ObjectKey{
+			return apierrors.IsNotFound(testClient.CRClient.Get(context.Background(), client.ObjectKey{
 				Namespace: vmi2a.Namespace,
 				Name:      vmi2a.Name,
 			}, &kubevirtv1.VirtualMachineInstance{}))

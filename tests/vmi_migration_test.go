@@ -27,13 +27,13 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 		BeforeEach(func() {
 			By("Verify that there are no VMs left from previous tests")
 			currentVMList := &kubevirtv1.VirtualMachineList{}
-			err := testClient.CRClient.List(context.TODO(), currentVMList)
+			err := testClient.CRClient.List(context.Background(), currentVMList)
 			Expect(err).ToNot(HaveOccurred(), "Should successfully list VMs")
 			Expect(len(currentVMList.Items)).To(BeZero(), "There should be no VMs in the cluster before a test")
 
 			By("Verify that there are no VMIs left from previous tests")
 			currentVMIList := &kubevirtv1.VirtualMachineInstanceList{}
-			err = testClient.CRClient.List(context.TODO(), currentVMIList)
+			err = testClient.CRClient.List(context.Background(), currentVMIList)
 			Expect(err).ToNot(HaveOccurred(), "Should successfully list VMIs")
 			Expect(len(currentVMIList.Items)).To(BeZero(), "There should be no VMIs in the cluster before a test")
 
@@ -80,7 +80,7 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 				By("Waiting for virt-launcher pods to terminate in test namespaces")
 				for _, ns := range testNamespaces {
 					Eventually(func() int {
-						podList, err := testClient.K8sClient.CoreV1().Pods(ns).List(context.TODO(), metav1.ListOptions{})
+						podList, err := testClient.K8sClient.CoreV1().Pods(ns).List(context.Background(), metav1.ListOptions{})
 						Expect(err).ToNot(HaveOccurred())
 						return len(podList.Items)
 					}).WithTimeout(timeout).WithPolling(pollingInterval).Should(BeZero(),
@@ -102,7 +102,7 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 					[]kubevirtv1.Network{newNetwork(nadName)})
 				runStrategyAlways := kubevirtv1.RunStrategyAlways
 				sourceVM.Spec.RunStrategy = &runStrategyAlways
-				Expect(testClient.CRClient.Create(context.TODO(), sourceVM)).To(Succeed())
+				Expect(testClient.CRClient.Create(context.Background(), sourceVM)).To(Succeed())
 
 				sourceVMINamespace := sourceVM.Namespace
 				sourceVMIName := sourceVM.Name
@@ -118,7 +118,7 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 					targetVM.Annotations = make(map[string]string)
 				}
 				targetVM.Annotations[kubevirtv1.RestoreRunStrategy] = string(kubevirtv1.RunStrategyAlways)
-				Expect(testClient.CRClient.Create(context.TODO(), targetVM)).To(Succeed())
+				Expect(testClient.CRClient.Create(context.Background(), targetVM)).To(Succeed())
 
 				By("Waiting for target VMI to be in WaitingForSync phase")
 				targetVMINamespace := targetVM.Namespace
@@ -140,13 +140,13 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 						},
 					},
 				}
-				Expect(testClient.CRClient.Create(context.TODO(), targetMigration)).To(Succeed())
+				Expect(testClient.CRClient.Create(context.Background(), targetMigration)).To(Succeed())
 
 				By("Waiting for target migration to populate synchronization address")
 				var syncAddress string
 				Eventually(func(g Gomega) {
 					updatedTargetMigration := &kubevirtv1.VirtualMachineInstanceMigration{}
-					err := testClient.CRClient.Get(context.TODO(),
+					err := testClient.CRClient.Get(context.Background(),
 						client.ObjectKey{Namespace: targetMigration.Namespace, Name: targetMigration.Name}, updatedTargetMigration)
 					g.Expect(err).NotTo(HaveOccurred())
 					g.Expect(updatedTargetMigration.Status.SynchronizationAddresses).ToNot(BeEmpty(),
@@ -168,12 +168,12 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 						},
 					},
 				}
-				Expect(testClient.CRClient.Create(context.TODO(), sourceMigration)).To(Succeed())
+				Expect(testClient.CRClient.Create(context.Background(), sourceMigration)).To(Succeed())
 
 				By("Waiting for migrations to complete successfully")
 				Eventually(func(g Gomega) {
 					updatedTargetMigration := &kubevirtv1.VirtualMachineInstanceMigration{}
-					err := testClient.CRClient.Get(context.TODO(),
+					err := testClient.CRClient.Get(context.Background(),
 						client.ObjectKey{Namespace: targetMigration.Namespace, Name: targetMigration.Name}, updatedTargetMigration)
 					g.Expect(err).NotTo(HaveOccurred())
 					g.Expect(updatedTargetMigration.Status.Phase).To(Equal(kubevirtv1.MigrationSucceeded))
@@ -181,7 +181,7 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 					// Source migration may be NotFound (GC'd after VMI deletion) - that's expected behavior
 					// for decentralized cross-namespace migrations
 					updatedSourceMigration := &kubevirtv1.VirtualMachineInstanceMigration{}
-					err = testClient.CRClient.Get(context.TODO(),
+					err = testClient.CRClient.Get(context.Background(),
 						client.ObjectKey{Namespace: sourceMigration.Namespace, Name: sourceMigration.Name}, updatedSourceMigration)
 					if err != nil {
 						// NotFound is acceptable - source migration gets GC'd when source VMI is deleted
@@ -195,7 +195,7 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 				By("Waiting for successful target cleanup to remove nested migration states")
 				Eventually(func(g Gomega) {
 					targetVMI := &kubevirtv1.VirtualMachineInstance{}
-					err := testClient.CRClient.Get(context.TODO(),
+					err := testClient.CRClient.Get(context.Background(),
 						client.ObjectKey{Namespace: targetVMINamespace, Name: targetVMIName}, targetVMI)
 					g.Expect(err).NotTo(HaveOccurred())
 					g.Expect(targetVMI.Status.Phase).To(Equal(kubevirtv1.Running))

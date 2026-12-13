@@ -25,7 +25,7 @@ var _ = Describe("Pod MAC Collision Detection",
 		BeforeEach(func() {
 			By("Verify that there are no test Pods left from previous tests")
 			for _, ns := range testNamespaces {
-				podList, err := testClient.K8sClient.CoreV1().Pods(ns).List(context.TODO(), metav1.ListOptions{})
+				podList, err := testClient.K8sClient.CoreV1().Pods(ns).List(context.Background(), metav1.ListOptions{})
 				Expect(err).ToNot(HaveOccurred(), "Should successfully list Pods")
 				Expect(len(podList.Items)).To(BeZero(), "There should be no Pods in namespace %s before a test", ns)
 
@@ -67,12 +67,12 @@ var _ = Describe("Pod MAC Collision Detection",
 
 						pod1 := NewCollisionPod(TestNamespace, "test-pod-1",
 							WithMultusNetwork(nadName1, sharedMAC))
-						_, err := testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.TODO(), pod1, metav1.CreateOptions{})
+						_, err := testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.Background(), pod1, metav1.CreateOptions{})
 						Expect(err).ToNot(HaveOccurred(), "First Pod should be created successfully")
 
 						pod2 := NewCollisionPod(TestNamespace, "test-pod-2",
 							WithMultusNetwork(nadName2, macWithSeparator))
-						_, err = testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.TODO(), pod2, metav1.CreateOptions{})
+						_, err = testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.Background(), pod2, metav1.CreateOptions{})
 						Expect(err).ToNot(HaveOccurred(), "Second Pod with duplicate MAC should be created successfully")
 
 						normalizedMAC, err := net.ParseMAC(sharedMAC)
@@ -102,12 +102,12 @@ var _ = Describe("Pod MAC Collision Detection",
 
 						pod1 := NewCollisionPod(TestNamespace, "test-pod-out-range-1",
 							WithMultusNetwork(nadName1, outOfRangeMAC))
-						_, err := testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.TODO(), pod1, metav1.CreateOptions{})
+						_, err := testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.Background(), pod1, metav1.CreateOptions{})
 						Expect(err).ToNot(HaveOccurred(), "First Pod should be created successfully")
 
 						pod2 := NewCollisionPod(TestNamespace, "test-pod-out-range-2",
 							WithMultusNetwork(nadName2, outOfRangeMAC))
-						_, err = testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.TODO(), pod2, metav1.CreateOptions{})
+						_, err = testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.Background(), pod2, metav1.CreateOptions{})
 						Expect(err).ToNot(HaveOccurred(), "Second Pod with duplicate MAC should be created successfully")
 
 						normalizedMAC, err := net.ParseMAC(outOfRangeMAC)
@@ -132,17 +132,17 @@ var _ = Describe("Pod MAC Collision Detection",
 
 						pod1 := NewCollisionPod(TestNamespace, "test-pod-multi-1",
 							WithMultusNetwork(nadName1, sharedMAC))
-						_, err := testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.TODO(), pod1, metav1.CreateOptions{})
+						_, err := testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.Background(), pod1, metav1.CreateOptions{})
 						Expect(err).ToNot(HaveOccurred(), "First Pod should be created successfully")
 
 						pod2 := NewCollisionPod(TestNamespace, "test-pod-multi-2",
 							WithMultusNetwork(nadName2, sharedMAC))
-						_, err = testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.TODO(), pod2, metav1.CreateOptions{})
+						_, err = testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.Background(), pod2, metav1.CreateOptions{})
 						Expect(err).ToNot(HaveOccurred(), "Second Pod should be created successfully")
 
 						pod3 := NewCollisionPod(TestNamespace, "test-pod-multi-3",
 							WithMultusNetwork(nadName1, sharedMAC))
-						_, err = testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.TODO(), pod3, metav1.CreateOptions{})
+						_, err = testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.Background(), pod3, metav1.CreateOptions{})
 						Expect(err).ToNot(HaveOccurred(), "Third Pod should be created successfully")
 
 						normalizedMAC, err := net.ParseMAC(sharedMAC)
@@ -196,13 +196,13 @@ var _ = Describe("Pod MAC Collision Detection",
 					pod1 := NewCollisionPod(TestNamespace, "test-pod-partial-1",
 						WithMultusNetwork(net1Name, collidingMAC),
 						WithMultusNetwork(net2Name, uniqueMAC1))
-					_, err := testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.TODO(), pod1, metav1.CreateOptions{})
+					_, err := testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.Background(), pod1, metav1.CreateOptions{})
 					Expect(err).ToNot(HaveOccurred())
 
 					pod2 := NewCollisionPod(TestNamespace, "test-pod-partial-2",
 						WithMultusNetwork(net1Name, collidingMAC),
 						WithMultusNetwork(net3Name, uniqueMAC2))
-					_, err = testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.TODO(), pod2, metav1.CreateOptions{})
+					_, err = testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.Background(), pod2, metav1.CreateOptions{})
 					Expect(err).ToNot(HaveOccurred())
 
 					pods := []podReference{
@@ -236,17 +236,17 @@ var _ = Describe("Pod MAC Collision Detection",
 					pod1 := NewCollisionPod(TestNamespace, "test-pod-double-1",
 						WithMultusNetwork(net1Name, macA),
 						WithMultusNetwork(net2Name, macB))
-					_, err := testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.TODO(), pod1, metav1.CreateOptions{})
+					_, err := testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.Background(), pod1, metav1.CreateOptions{})
 					Expect(err).ToNot(HaveOccurred())
 
 					pod2 := NewCollisionPod(TestNamespace, "test-pod-double-2",
 						WithMultusNetwork(net1Name, macA))
-					_, err = testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.TODO(), pod2, metav1.CreateOptions{})
+					_, err = testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.Background(), pod2, metav1.CreateOptions{})
 					Expect(err).ToNot(HaveOccurred())
 
 					pod3 := NewCollisionPod(TestNamespace, "test-pod-double-3",
 						WithMultusNetwork(net2Name, macB))
-					_, err = testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.TODO(), pod3, metav1.CreateOptions{})
+					_, err = testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.Background(), pod3, metav1.CreateOptions{})
 					Expect(err).ToNot(HaveOccurred())
 
 					waitForPodsRunning([]podReference{
@@ -281,12 +281,12 @@ var _ = Describe("Pod MAC Collision Detection",
 
 					pod1 := NewCollisionPod(TestNamespace, "test-pod-delete-1",
 						WithMultusNetwork(net1Name, sharedMAC))
-					_, err := testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.TODO(), pod1, metav1.CreateOptions{})
+					_, err := testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.Background(), pod1, metav1.CreateOptions{})
 					Expect(err).ToNot(HaveOccurred())
 
 					pod2 := NewCollisionPod(TestNamespace, "test-pod-delete-2",
 						WithMultusNetwork(net2Name, sharedMAC))
-					_, err = testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.TODO(), pod2, metav1.CreateOptions{})
+					_, err = testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.Background(), pod2, metav1.CreateOptions{})
 					Expect(err).ToNot(HaveOccurred())
 
 					normalizedMAC, err := net.ParseMAC(sharedMAC)
@@ -301,12 +301,12 @@ var _ = Describe("Pod MAC Collision Detection",
 					expectMACCollisionGauge(normalizedMAC.String(), 2)
 
 					By("Deleting one of the colliding Pods")
-					err = testClient.K8sClient.CoreV1().Pods(TestNamespace).Delete(context.TODO(), pod1.Name, metav1.DeleteOptions{})
+					err = testClient.K8sClient.CoreV1().Pods(TestNamespace).Delete(context.Background(), pod1.Name, metav1.DeleteOptions{})
 					Expect(err).ToNot(HaveOccurred())
 
 					By("Waiting for Pod to be deleted")
 					Eventually(func() bool {
-						_, getErr := testClient.K8sClient.CoreV1().Pods(pod1.Namespace).Get(context.TODO(), pod1.Name, metav1.GetOptions{})
+						_, getErr := testClient.K8sClient.CoreV1().Pods(pod1.Namespace).Get(context.Background(), pod1.Name, metav1.GetOptions{})
 						return apierrors.IsNotFound(getErr)
 					}).WithTimeout(timeout).WithPolling(pollingInterval).Should(BeTrue())
 
@@ -323,17 +323,17 @@ var _ = Describe("Pod MAC Collision Detection",
 					pod1 := NewCollisionPod(TestNamespace, "test-pod-multi-collision-1",
 						WithMultusNetwork(net1Name, macA),
 						WithMultusNetwork(net2Name, macB))
-					_, err := testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.TODO(), pod1, metav1.CreateOptions{})
+					_, err := testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.Background(), pod1, metav1.CreateOptions{})
 					Expect(err).ToNot(HaveOccurred())
 
 					pod2 := NewCollisionPod(TestNamespace, "test-pod-multi-collision-2",
 						WithMultusNetwork(net1Name, macA))
-					_, err = testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.TODO(), pod2, metav1.CreateOptions{})
+					_, err = testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.Background(), pod2, metav1.CreateOptions{})
 					Expect(err).ToNot(HaveOccurred())
 
 					pod3 := NewCollisionPod(TestNamespace, "test-pod-multi-collision-3",
 						WithMultusNetwork(net2Name, macB))
-					_, err = testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.TODO(), pod3, metav1.CreateOptions{})
+					_, err = testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.Background(), pod3, metav1.CreateOptions{})
 					Expect(err).ToNot(HaveOccurred())
 
 					normalizedMacA, err := net.ParseMAC(macA)
@@ -352,12 +352,12 @@ var _ = Describe("Pod MAC Collision Detection",
 					expectMACCollisionGauge(normalizedMacB.String(), 2)
 
 					By("Deleting pod2 (involved only in macA collision)")
-					err = testClient.K8sClient.CoreV1().Pods(TestNamespace).Delete(context.TODO(), pod2.Name, metav1.DeleteOptions{})
+					err = testClient.K8sClient.CoreV1().Pods(TestNamespace).Delete(context.Background(), pod2.Name, metav1.DeleteOptions{})
 					Expect(err).ToNot(HaveOccurred())
 
 					By("Waiting for pod2 to be deleted")
 					Eventually(func() bool {
-						_, getErr := testClient.K8sClient.CoreV1().Pods(pod2.Namespace).Get(context.TODO(), pod2.Name, metav1.GetOptions{})
+						_, getErr := testClient.K8sClient.CoreV1().Pods(pod2.Namespace).Get(context.Background(), pod2.Name, metav1.GetOptions{})
 						return apierrors.IsNotFound(getErr)
 					}).WithTimeout(timeout).WithPolling(pollingInterval).Should(BeTrue())
 
@@ -404,12 +404,12 @@ var _ = Describe("Pod MAC Collision Detection",
 
 					pod1 := NewCollisionPod(managedNamespace, "test-pod-optin-1",
 						WithMultusNetwork(nadName, sharedMAC))
-					_, err := testClient.K8sClient.CoreV1().Pods(managedNamespace).Create(context.TODO(), pod1, metav1.CreateOptions{})
+					_, err := testClient.K8sClient.CoreV1().Pods(managedNamespace).Create(context.Background(), pod1, metav1.CreateOptions{})
 					Expect(err).ToNot(HaveOccurred())
 
 					pod2 := NewCollisionPod(managedNamespace, "test-pod-optin-2",
 						WithMultusNetwork(nadName, sharedMAC))
-					_, err = testClient.K8sClient.CoreV1().Pods(managedNamespace).Create(context.TODO(), pod2, metav1.CreateOptions{})
+					_, err = testClient.K8sClient.CoreV1().Pods(managedNamespace).Create(context.Background(), pod2, metav1.CreateOptions{})
 					Expect(err).ToNot(HaveOccurred())
 
 					normalizedMAC, err := net.ParseMAC(sharedMAC)
@@ -451,13 +451,13 @@ var _ = Describe("Pod MAC Collision Detection",
 					By("Creating Pod in unmanaged (non-opted-in) namespace")
 					podUnmanaged := NewCollisionPod(notManagedNamespace, "test-pod-unmanaged",
 						WithMultusNetwork(nadName, sharedMAC))
-					_, err := testClient.K8sClient.CoreV1().Pods(notManagedNamespace).Create(context.TODO(), podUnmanaged, metav1.CreateOptions{})
+					_, err := testClient.K8sClient.CoreV1().Pods(notManagedNamespace).Create(context.Background(), podUnmanaged, metav1.CreateOptions{})
 					Expect(err).ToNot(HaveOccurred())
 
 					By("Creating Pod in managed (opted-in) namespace with same MAC")
 					podManaged := NewCollisionPod(managedNamespace, "test-pod-managed",
 						WithMultusNetwork(nadName, sharedMAC))
-					_, err = testClient.K8sClient.CoreV1().Pods(managedNamespace).Create(context.TODO(), podManaged, metav1.CreateOptions{})
+					_, err = testClient.K8sClient.CoreV1().Pods(managedNamespace).Create(context.Background(), podManaged, metav1.CreateOptions{})
 					Expect(err).ToNot(HaveOccurred())
 
 					allPods := []podReference{
@@ -506,7 +506,7 @@ func waitForPodsRunning(pods []podReference) {
 	By("Waiting for Pods to reach Running phase")
 	for _, pod := range pods {
 		Eventually(func() corev1.PodPhase {
-			p, err := testClient.K8sClient.CoreV1().Pods(pod.namespace).Get(context.TODO(), pod.name, metav1.GetOptions{})
+			p, err := testClient.K8sClient.CoreV1().Pods(pod.namespace).Get(context.Background(), pod.name, metav1.GetOptions{})
 			if err != nil {
 				return ""
 			}

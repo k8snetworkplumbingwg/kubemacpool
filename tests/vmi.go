@@ -105,14 +105,14 @@ func NewVMI(namespace, name string, opts ...VMIOption) *kubevirtv1.VirtualMachin
 }
 
 func getVMIEvents(namespace, vmiName string) (*v1.EventList, error) {
-	return testClient.K8sClient.CoreV1().Events(namespace).List(context.TODO(), metav1.ListOptions{
+	return testClient.K8sClient.CoreV1().Events(namespace).List(context.Background(), metav1.ListOptions{
 		FieldSelector: fmt.Sprintf("involvedObject.name=%s,involvedObject.kind=VirtualMachineInstance", vmiName),
 	})
 }
 
 func getVMIPhase(namespace, name string) kubevirtv1.VirtualMachineInstancePhase {
 	vmi := &kubevirtv1.VirtualMachineInstance{}
-	err := testClient.CRClient.Get(context.TODO(),
+	err := testClient.CRClient.Get(context.Background(),
 		client.ObjectKey{Namespace: namespace, Name: name},
 		vmi)
 	if err != nil {
@@ -124,7 +124,7 @@ func getVMIPhase(namespace, name string) kubevirtv1.VirtualMachineInstancePhase 
 // cleanupVMIsInNamespaces deletes all VMIs in the given namespaces
 func cleanupVMIsInNamespaces(namespaces []string) error {
 	for _, namespace := range namespaces {
-		if err := testClient.CRClient.DeleteAllOf(context.TODO(), &kubevirtv1.VirtualMachineInstance{},
+		if err := testClient.CRClient.DeleteAllOf(context.Background(), &kubevirtv1.VirtualMachineInstance{},
 			client.InNamespace(namespace)); err != nil {
 			return fmt.Errorf("failed to delete VMIs in namespace %s: %w", namespace, err)
 		}
@@ -136,7 +136,7 @@ func cleanupVMIsInNamespaces(namespaces []string) error {
 func removeFinalizersFromVMI(namespace, name string) error {
 	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		vmi := &kubevirtv1.VirtualMachineInstance{}
-		err := testClient.CRClient.Get(context.TODO(), client.ObjectKey{Namespace: namespace, Name: name}, vmi)
+		err := testClient.CRClient.Get(context.Background(), client.ObjectKey{Namespace: namespace, Name: name}, vmi)
 		if err != nil {
 			if apierrors.IsNotFound(err) {
 				return nil
@@ -149,7 +149,7 @@ func removeFinalizersFromVMI(namespace, name string) error {
 		}
 
 		vmi.Finalizers = []string{}
-		return testClient.CRClient.Update(context.TODO(), vmi)
+		return testClient.CRClient.Update(context.Background(), vmi)
 	})
 }
 
@@ -159,7 +159,7 @@ func waitForVMIsDeleted(namespaces []string) {
 		totalVMIs := 0
 		for _, namespace := range namespaces {
 			vmiList := &kubevirtv1.VirtualMachineInstanceList{}
-			g.Expect(testClient.CRClient.List(context.TODO(), vmiList, client.InNamespace(namespace))).To(Succeed())
+			g.Expect(testClient.CRClient.List(context.Background(), vmiList, client.InNamespace(namespace))).To(Succeed())
 			totalVMIs += len(vmiList.Items)
 		}
 		return totalVMIs
@@ -169,7 +169,7 @@ func waitForVMIsDeleted(namespaces []string) {
 // cleanupMigrationsInNamespaces deletes all VirtualMachineInstanceMigrations in the given namespaces
 func cleanupMigrationsInNamespaces(namespaces []string) error {
 	for _, namespace := range namespaces {
-		if err := testClient.CRClient.DeleteAllOf(context.TODO(), &kubevirtv1.VirtualMachineInstanceMigration{},
+		if err := testClient.CRClient.DeleteAllOf(context.Background(), &kubevirtv1.VirtualMachineInstanceMigration{},
 			client.InNamespace(namespace)); err != nil {
 			return fmt.Errorf("failed to delete migrations in namespace %s: %w", namespace, err)
 		}
@@ -181,7 +181,7 @@ func cleanupMigrationsInNamespaces(namespaces []string) error {
 func forceCleanupStuckVMIs(namespaces []string) error {
 	for _, namespace := range namespaces {
 		vmiList := &kubevirtv1.VirtualMachineInstanceList{}
-		if err := testClient.CRClient.List(context.TODO(), vmiList, client.InNamespace(namespace)); err != nil {
+		if err := testClient.CRClient.List(context.Background(), vmiList, client.InNamespace(namespace)); err != nil {
 			return fmt.Errorf("failed to list VMIs in namespace %s: %w", namespace, err)
 		}
 

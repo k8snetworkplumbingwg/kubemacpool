@@ -27,7 +27,7 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 		BeforeEach(func() {
 			By("Verify that there are no VMIs left from previous tests")
 			currentVMIList := &kubevirtv1.VirtualMachineInstanceList{}
-			err := testClient.CRClient.List(context.TODO(), currentVMIList)
+			err := testClient.CRClient.List(context.Background(), currentVMIList)
 			Expect(err).ToNot(HaveOccurred(), "Should successfully list VMIs")
 			Expect(len(currentVMIList.Items)).To(BeZero(), "There should be no VMIs in the cluster before a test")
 
@@ -41,11 +41,11 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 		Context("VMI Collision Detection", func() {
 			AfterEach(func() {
 				vmiList := &kubevirtv1.VirtualMachineInstanceList{}
-				Expect(testClient.CRClient.List(context.TODO(), vmiList)).To(Succeed())
+				Expect(testClient.CRClient.List(context.Background(), vmiList)).To(Succeed())
 
 				for i := range vmiList.Items {
 					vmiObject := &vmiList.Items[i]
-					err := testClient.CRClient.Delete(context.TODO(), vmiObject)
+					err := testClient.CRClient.Delete(context.Background(), vmiObject)
 					if err != nil && !apierrors.IsNotFound(err) {
 						Expect(err).ToNot(HaveOccurred())
 					}
@@ -53,14 +53,14 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 
 				Eventually(func() []kubevirtv1.VirtualMachineInstance {
 					vmiList := &kubevirtv1.VirtualMachineInstanceList{}
-					Expect(testClient.CRClient.List(context.TODO(), vmiList)).To(Succeed())
+					Expect(testClient.CRClient.List(context.Background(), vmiList)).To(Succeed())
 					return vmiList.Items
 				}).WithTimeout(timeout).WithPolling(pollingInterval).Should(HaveLen(0), "failed to remove all vmi objects")
 
 				By("Waiting for virt-launcher pods to terminate in test namespaces")
 				for _, ns := range []string{TestNamespace, OtherTestNamespace} {
 					Eventually(func() int {
-						podList, err := testClient.K8sClient.CoreV1().Pods(ns).List(context.TODO(), metav1.ListOptions{})
+						podList, err := testClient.K8sClient.CoreV1().Pods(ns).List(context.Background(), metav1.ListOptions{})
 						Expect(err).ToNot(HaveOccurred())
 						return len(podList.Items)
 					}).WithTimeout(timeout).WithPolling(pollingInterval).Should(BeZero(),
@@ -93,12 +93,13 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 						vmi1 := NewVMI(TestNamespace, "test-vmi-1",
 							WithInterface(newInterface(nadName1, sharedMAC)),
 							WithNetwork(newNetwork(nadName1)))
-						Expect(testClient.CRClient.Create(context.TODO(), vmi1)).To(Succeed(), "First VMI should be created successfully")
+						Expect(testClient.CRClient.Create(context.Background(), vmi1)).To(Succeed(), "First VMI should be created successfully")
 
 						vmi2 := NewVMI(TestNamespace, "test-vmi-2",
 							WithInterface(newInterface(nadName2, macWithSeparator)),
 							WithNetwork(newNetwork(nadName2)))
-						Expect(testClient.CRClient.Create(context.TODO(), vmi2)).To(Succeed(), "Second VMI with duplicate MAC should be created successfully")
+						Expect(testClient.CRClient.Create(context.Background(), vmi2)).To(Succeed(),
+							"Second VMI with duplicate MAC should be created successfully")
 
 						// Check for collision events on both VMIs
 						normalizedMAC, err := net.ParseMAC(sharedMAC)
@@ -124,12 +125,13 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 						vmi1 := NewVMI(TestNamespace, "test-vmi-out-range-1",
 							WithInterface(newInterface(nadName1, outOfRangeMAC)),
 							WithNetwork(newNetwork(nadName1)))
-						Expect(testClient.CRClient.Create(context.TODO(), vmi1)).To(Succeed(), "First VMI should be created successfully")
+						Expect(testClient.CRClient.Create(context.Background(), vmi1)).To(Succeed(), "First VMI should be created successfully")
 
 						vmi2 := NewVMI(TestNamespace, "test-vmi-out-range-2",
 							WithInterface(newInterface(nadName2, outOfRangeMAC)),
 							WithNetwork(newNetwork(nadName2)))
-						Expect(testClient.CRClient.Create(context.TODO(), vmi2)).To(Succeed(), "Second VMI with duplicate MAC should be created successfully")
+						Expect(testClient.CRClient.Create(context.Background(), vmi2)).To(Succeed(),
+							"Second VMI with duplicate MAC should be created successfully")
 
 						// Check for collision events on both VMIs
 						normalizedMAC, err := net.ParseMAC(outOfRangeMAC)
@@ -151,17 +153,17 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 						vmi1 := NewVMI(TestNamespace, "test-vmi-multi-1",
 							WithInterface(newInterface(nadName1, sharedMAC)),
 							WithNetwork(newNetwork(nadName1)))
-						Expect(testClient.CRClient.Create(context.TODO(), vmi1)).To(Succeed(), "First VMI should be created successfully")
+						Expect(testClient.CRClient.Create(context.Background(), vmi1)).To(Succeed(), "First VMI should be created successfully")
 
 						vmi2 := NewVMI(TestNamespace, "test-vmi-multi-2",
 							WithInterface(newInterface(nadName2, sharedMAC)),
 							WithNetwork(newNetwork(nadName2)))
-						Expect(testClient.CRClient.Create(context.TODO(), vmi2)).To(Succeed(), "Second VMI should be created successfully")
+						Expect(testClient.CRClient.Create(context.Background(), vmi2)).To(Succeed(), "Second VMI should be created successfully")
 
 						vmi3 := NewVMI(TestNamespace, "test-vmi-multi-3",
 							WithInterface(newInterface(nadName1, sharedMAC)),
 							WithNetwork(newNetwork(nadName1)))
-						Expect(testClient.CRClient.Create(context.TODO(), vmi3)).To(Succeed(), "Third VMI should be created successfully")
+						Expect(testClient.CRClient.Create(context.Background(), vmi3)).To(Succeed(), "Third VMI should be created successfully")
 
 						normalizedMAC, err := net.ParseMAC(sharedMAC)
 						Expect(err).ToNot(HaveOccurred(), "Should parse shared MAC")
@@ -302,7 +304,7 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 						WithNetwork(newNetwork(net1Name)),
 						WithInterface(newInterface(net2Name, uniqueMAC1)),
 						WithNetwork(newNetwork(net2Name)))
-					Expect(testClient.CRClient.Create(context.TODO(), vmi1)).To(Succeed())
+					Expect(testClient.CRClient.Create(context.Background(), vmi1)).To(Succeed())
 
 					// VMI2: has collidingMAC and uniqueMAC2
 					vmi2 := NewVMI(TestNamespace, "test-vmi-partial-2",
@@ -310,7 +312,7 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 						WithNetwork(newNetwork(net1Name)),
 						WithInterface(newInterface(net3Name, uniqueMAC2)),
 						WithNetwork(newNetwork(net3Name)))
-					Expect(testClient.CRClient.Create(context.TODO(), vmi2)).To(Succeed())
+					Expect(testClient.CRClient.Create(context.Background(), vmi2)).To(Succeed())
 
 					conflictingVMIs := []vmiReference{
 						{vmi1.Namespace, vmi1.Name},
@@ -342,19 +344,19 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 						WithNetwork(newNetwork(net1Name)),
 						WithInterface(newInterface(net2Name, macB)),
 						WithNetwork(newNetwork(net2Name)))
-					Expect(testClient.CRClient.Create(context.TODO(), vmi1)).To(Succeed())
+					Expect(testClient.CRClient.Create(context.Background(), vmi1)).To(Succeed())
 
 					// VMI2: has macA (collides with VMI1)
 					vmi2 := NewVMI(TestNamespace, "test-vmi-double-2",
 						WithInterface(newInterface(net1Name, macA)),
 						WithNetwork(newNetwork(net1Name)))
-					Expect(testClient.CRClient.Create(context.TODO(), vmi2)).To(Succeed())
+					Expect(testClient.CRClient.Create(context.Background(), vmi2)).To(Succeed())
 
 					// VMI3: has macB (collides with VMI1)
 					vmi3 := NewVMI(TestNamespace, "test-vmi-double-3",
 						WithInterface(newInterface(net2Name, macB)),
 						WithNetwork(newNetwork(net2Name)))
-					Expect(testClient.CRClient.Create(context.TODO(), vmi3)).To(Succeed())
+					Expect(testClient.CRClient.Create(context.Background(), vmi3)).To(Succeed())
 
 					waitForVMIsRunning([]vmiReference{
 						{vmi1.Namespace, vmi1.Name},
@@ -387,12 +389,12 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 					vmi1 := NewVMI(TestNamespace, "test-vmi-delete-1",
 						WithInterface(newInterface(net1Name, sharedMAC)),
 						WithNetwork(newNetwork(net1Name)))
-					Expect(testClient.CRClient.Create(context.TODO(), vmi1)).To(Succeed())
+					Expect(testClient.CRClient.Create(context.Background(), vmi1)).To(Succeed())
 
 					vmi2 := NewVMI(TestNamespace, "test-vmi-delete-2",
 						WithInterface(newInterface(net2Name, sharedMAC)),
 						WithNetwork(newNetwork(net2Name)))
-					Expect(testClient.CRClient.Create(context.TODO(), vmi2)).To(Succeed())
+					Expect(testClient.CRClient.Create(context.Background(), vmi2)).To(Succeed())
 
 					normalizedMAC, err := net.ParseMAC(sharedMAC)
 					Expect(err).ToNot(HaveOccurred())
@@ -406,11 +408,11 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 					expectMACCollisionGauge(normalizedMAC.String(), 2)
 
 					By("Deleting one of the colliding VMIs")
-					Expect(testClient.CRClient.Delete(context.TODO(), vmi1)).To(Succeed())
+					Expect(testClient.CRClient.Delete(context.Background(), vmi1)).To(Succeed())
 
 					By("Waiting for VMI to be deleted")
 					Eventually(func() bool {
-						return apierrors.IsNotFound(testClient.CRClient.Get(context.TODO(), client.ObjectKey{
+						return apierrors.IsNotFound(testClient.CRClient.Get(context.Background(), client.ObjectKey{
 							Namespace: vmi1.Namespace,
 							Name:      vmi1.Name,
 						}, &kubevirtv1.VirtualMachineInstance{}))
@@ -433,19 +435,19 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 							WithNetwork(newNetwork(net1Name)),
 							WithInterface(newInterface(net2Name, macB)),
 							WithNetwork(newNetwork(net2Name)))
-						Expect(testClient.CRClient.Create(context.TODO(), vmi1)).To(Succeed())
+						Expect(testClient.CRClient.Create(context.Background(), vmi1)).To(Succeed())
 
 						// VMI2: has macA - collides with VMI1 on macA
 						vmi2 := NewVMI(TestNamespace, "test-vmi-multi-collision-2",
 							WithInterface(newInterface(net1Name, macA)),
 							WithNetwork(newNetwork(net1Name)))
-						Expect(testClient.CRClient.Create(context.TODO(), vmi2)).To(Succeed())
+						Expect(testClient.CRClient.Create(context.Background(), vmi2)).To(Succeed())
 
 						// VMI3: has macB - collides with VMI1 on macB
 						vmi3 := NewVMI(TestNamespace, "test-vmi-multi-collision-3",
 							WithInterface(newInterface(net2Name, macB)),
 							WithNetwork(newNetwork(net2Name)))
-						Expect(testClient.CRClient.Create(context.TODO(), vmi3)).To(Succeed())
+						Expect(testClient.CRClient.Create(context.Background(), vmi3)).To(Succeed())
 
 						normalizedMacA, err := net.ParseMAC(macA)
 						Expect(err).ToNot(HaveOccurred())
@@ -463,11 +465,11 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 						expectMACCollisionGauge(normalizedMacB.String(), 2)
 
 						By("Deleting VMI2 (involved only in macA collision)")
-						Expect(testClient.CRClient.Delete(context.TODO(), vmi2)).To(Succeed())
+						Expect(testClient.CRClient.Delete(context.Background(), vmi2)).To(Succeed())
 
 						By("Waiting for VMI2 to be deleted")
 						Eventually(func() bool {
-							return apierrors.IsNotFound(testClient.CRClient.Get(context.TODO(), client.ObjectKey{
+							return apierrors.IsNotFound(testClient.CRClient.Get(context.Background(), client.ObjectKey{
 								Namespace: vmi2.Namespace,
 								Name:      vmi2.Name,
 							}, &kubevirtv1.VirtualMachineInstance{}))
@@ -500,7 +502,7 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 					vmi1 := NewVMI(TestNamespace, "test-vmi-restart-1",
 						WithInterface(newInterface(nadName1, testMacAddress)),
 						WithNetwork(newNetwork(nadName1)))
-					Expect(testClient.CRClient.Create(context.TODO(), vmi1)).To(Succeed())
+					Expect(testClient.CRClient.Create(context.Background(), vmi1)).To(Succeed())
 
 					waitForVMIsRunning([]vmiReference{{vmi1.Namespace, vmi1.Name}})
 					expectNoMACCollisionGaugeConsistently(normalizedMAC.String())
@@ -511,7 +513,7 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 					vmi2 := NewVMI(TestNamespace, "test-vmi-restart-2",
 						WithInterface(newInterface(nadName2, testMacAddress)),
 						WithNetwork(newNetwork(nadName2)))
-					Expect(testClient.CRClient.Create(context.TODO(), vmi2)).To(Succeed())
+					Expect(testClient.CRClient.Create(context.Background(), vmi2)).To(Succeed())
 
 					waitForVMIsRunning([]vmiReference{{vmi2.Namespace, vmi2.Name}})
 
@@ -553,12 +555,12 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 							vmi1 := NewVMI(managedNamespace, "test-vmi-optin-1",
 								WithInterface(newInterface(nadName, allocatedMac)),
 								WithNetwork(newNetwork(nadName)))
-							Expect(testClient.CRClient.Create(context.TODO(), vmi1)).To(Succeed())
+							Expect(testClient.CRClient.Create(context.Background(), vmi1)).To(Succeed())
 
 							vmi2 := NewVMI(managedNamespace, "test-vmi-optin-2",
 								WithInterface(newInterface(nadName, allocatedMac)),
 								WithNetwork(newNetwork(nadName)))
-							Expect(testClient.CRClient.Create(context.TODO(), vmi2)).To(Succeed())
+							Expect(testClient.CRClient.Create(context.Background(), vmi2)).To(Succeed())
 
 							normalizedMAC, err := net.ParseMAC(allocatedMac)
 							Expect(err).ToNot(HaveOccurred())
@@ -594,13 +596,13 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 							vmiUnmanaged := NewVMI(notManagedNamespace, "test-vmi-unmanaged",
 								WithInterface(newInterface(nadName, sharedMAC)),
 								WithNetwork(newNetwork(nadName)))
-							Expect(testClient.CRClient.Create(context.TODO(), vmiUnmanaged)).To(Succeed())
+							Expect(testClient.CRClient.Create(context.Background(), vmiUnmanaged)).To(Succeed())
 
 							By("Creating VMI in managed (opted-in) namespace with same MAC")
 							vmiManaged := NewVMI(managedNamespace, "test-vmi-managed",
 								WithInterface(newInterface(nadName, sharedMAC)),
 								WithNetwork(newNetwork(nadName)))
-							Expect(testClient.CRClient.Create(context.TODO(), vmiManaged)).To(Succeed())
+							Expect(testClient.CRClient.Create(context.Background(), vmiManaged)).To(Succeed())
 
 							nonConflictingVMIs := []vmiReference{
 								{vmiManaged.Namespace, vmiManaged.Name},
@@ -641,12 +643,12 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 						vmi1 := NewVMI(TestNamespace, "test-vmi-optout-1",
 							WithInterface(newInterface(nadName, sharedMAC)),
 							WithNetwork(newNetwork(nadName)))
-						Expect(testClient.CRClient.Create(context.TODO(), vmi1)).To(Succeed())
+						Expect(testClient.CRClient.Create(context.Background(), vmi1)).To(Succeed())
 
 						vmi2 := NewVMI(TestNamespace, "test-vmi-optout-2",
 							WithInterface(newInterface(nadName, sharedMAC)),
 							WithNetwork(newNetwork(nadName)))
-						Expect(testClient.CRClient.Create(context.TODO(), vmi2)).To(Succeed())
+						Expect(testClient.CRClient.Create(context.Background(), vmi2)).To(Succeed())
 
 						normalizedMAC, err := net.ParseMAC(sharedMAC)
 						Expect(err).ToNot(HaveOccurred())
@@ -671,13 +673,13 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 						vmiUnmanaged := NewVMI(OtherTestNamespace, "test-vmi-unmanaged",
 							WithInterface(newInterface(nadName, sharedMAC)),
 							WithNetwork(newNetwork(nadName)))
-						Expect(testClient.CRClient.Create(context.TODO(), vmiUnmanaged)).To(Succeed())
+						Expect(testClient.CRClient.Create(context.Background(), vmiUnmanaged)).To(Succeed())
 
 						By("Creating VMI in managed (non-opted-out) namespace with same MAC")
 						vmiManaged := NewVMI(TestNamespace, "test-vmi-managed",
 							WithInterface(newInterface(nadName, sharedMAC)),
 							WithNetwork(newNetwork(nadName)))
-						Expect(testClient.CRClient.Create(context.TODO(), vmiManaged)).To(Succeed())
+						Expect(testClient.CRClient.Create(context.Background(), vmiManaged)).To(Succeed())
 
 						nonConflictingVMIs := []vmiReference{
 							{vmiManaged.Namespace, vmiManaged.Name},

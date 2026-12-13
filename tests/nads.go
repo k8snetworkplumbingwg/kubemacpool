@@ -17,7 +17,7 @@ func createNetworkAttachmentDefinition(namespace, name string) error {
 		Post().
 		RequestURI(fmt.Sprintf(nadPostURL, namespace, name)).
 		Body([]byte(fmt.Sprintf(linuxBridgeConfCRD, name, namespace))).
-		Do(context.TODO())
+		Do(context.Background())
 	return result.Error()
 }
 
@@ -25,6 +25,6 @@ func deleteNetworkAttachmentDefinition(namespace, name string) error {
 	result := testClient.K8sClient.ExtensionsV1beta1().RESTClient().
 		Delete().
 		RequestURI(fmt.Sprintf(nadPostURL, namespace, name)).
-		Do(context.TODO())
+		Do(context.Background())
 	return result.Error()
 }

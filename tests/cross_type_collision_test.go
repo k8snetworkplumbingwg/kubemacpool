@@ -22,7 +22,7 @@ var _ = Describe("Cross-Type MAC Collision Detection",
 		BeforeEach(func() {
 			By("Verify that there are no test Pods left from previous tests")
 			for _, ns := range testNamespaces {
-				podList, err := testClient.K8sClient.CoreV1().Pods(ns).List(context.TODO(), metav1.ListOptions{})
+				podList, err := testClient.K8sClient.CoreV1().Pods(ns).List(context.Background(), metav1.ListOptions{})
 				Expect(err).ToNot(HaveOccurred(), "Should successfully list Pods")
 				Expect(len(podList.Items)).To(BeZero(), "There should be no Pods in namespace %s before a test", ns)
 
@@ -39,16 +39,16 @@ var _ = Describe("Cross-Type MAC Collision Detection",
 			cleanupTestPodsInNamespaces(testNamespaces)
 
 			vmiList := &kubevirtv1.VirtualMachineInstanceList{}
-			Expect(testClient.CRClient.List(context.TODO(), vmiList)).To(Succeed())
+			Expect(testClient.CRClient.List(context.Background(), vmiList)).To(Succeed())
 			for i := range vmiList.Items {
-				err := testClient.CRClient.Delete(context.TODO(), &vmiList.Items[i])
+				err := testClient.CRClient.Delete(context.Background(), &vmiList.Items[i])
 				if err != nil && !apierrors.IsNotFound(err) {
 					Expect(err).ToNot(HaveOccurred())
 				}
 			}
 			Eventually(func() []kubevirtv1.VirtualMachineInstance {
 				list := &kubevirtv1.VirtualMachineInstanceList{}
-				Expect(testClient.CRClient.List(context.TODO(), list)).To(Succeed())
+				Expect(testClient.CRClient.List(context.Background(), list)).To(Succeed())
 				return list.Items
 			}).WithTimeout(timeout).WithPolling(pollingInterval).Should(HaveLen(0), "failed to remove all VMI objects")
 		})
@@ -71,13 +71,13 @@ var _ = Describe("Cross-Type MAC Collision Detection",
 
 				pod1 := NewCollisionPod(TestNamespace, "test-cross-pod",
 					WithMultusNetwork(nadName, sharedMAC))
-				_, err := testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.TODO(), pod1, metav1.CreateOptions{})
+				_, err := testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.Background(), pod1, metav1.CreateOptions{})
 				Expect(err).ToNot(HaveOccurred(), "Pod should be created successfully")
 
 				vmi1 := NewVMI(TestNamespace, "test-cross-vmi",
 					WithInterface(newInterface(nadName, sharedMAC)),
 					WithNetwork(newNetwork(nadName)))
-				Expect(testClient.CRClient.Create(context.TODO(), vmi1)).To(Succeed(), "VMI should be created successfully")
+				Expect(testClient.CRClient.Create(context.Background(), vmi1)).To(Succeed(), "VMI should be created successfully")
 
 				normalizedMAC, err := net.ParseMAC(sharedMAC)
 				Expect(err).ToNot(HaveOccurred())
@@ -114,13 +114,13 @@ var _ = Describe("Cross-Type MAC Collision Detection",
 
 				pod1 := NewCollisionPod(TestNamespace, "test-clear-pod",
 					WithMultusNetwork(nadName, sharedMAC))
-				_, err := testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.TODO(), pod1, metav1.CreateOptions{})
+				_, err := testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.Background(), pod1, metav1.CreateOptions{})
 				Expect(err).ToNot(HaveOccurred())
 
 				vmi1 := NewVMI(TestNamespace, "test-clear-vmi",
 					WithInterface(newInterface(nadName, sharedMAC)),
 					WithNetwork(newNetwork(nadName)))
-				Expect(testClient.CRClient.Create(context.TODO(), vmi1)).To(Succeed())
+				Expect(testClient.CRClient.Create(context.Background(), vmi1)).To(Succeed())
 
 				normalizedMAC, err := net.ParseMAC(sharedMAC)
 				Expect(err).ToNot(HaveOccurred())
@@ -132,11 +132,11 @@ var _ = Describe("Cross-Type MAC Collision Detection",
 				expectMACCollisionGauge(normalizedMAC.String(), 2)
 
 				By("Deleting the colliding VMI")
-				Expect(testClient.CRClient.Delete(context.TODO(), vmi1)).To(Succeed())
+				Expect(testClient.CRClient.Delete(context.Background(), vmi1)).To(Succeed())
 
 				By("Waiting for VMI to be deleted")
 				Eventually(func() bool {
-					return apierrors.IsNotFound(testClient.CRClient.Get(context.TODO(), client.ObjectKey{
+					return apierrors.IsNotFound(testClient.CRClient.Get(context.Background(), client.ObjectKey{
 						Namespace: vmi1.Namespace,
 						Name:      vmi1.Name,
 					}, &kubevirtv1.VirtualMachineInstance{}))
@@ -151,13 +151,13 @@ var _ = Describe("Cross-Type MAC Collision Detection",
 
 				pod1 := NewCollisionPod(TestNamespace, "test-clear-pod",
 					WithMultusNetwork(nadName, sharedMAC))
-				_, err := testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.TODO(), pod1, metav1.CreateOptions{})
+				_, err := testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.Background(), pod1, metav1.CreateOptions{})
 				Expect(err).ToNot(HaveOccurred())
 
 				vmi1 := NewVMI(TestNamespace, "test-clear-vmi",
 					WithInterface(newInterface(nadName, sharedMAC)),
 					WithNetwork(newNetwork(nadName)))
-				Expect(testClient.CRClient.Create(context.TODO(), vmi1)).To(Succeed())
+				Expect(testClient.CRClient.Create(context.Background(), vmi1)).To(Succeed())
 
 				normalizedMAC, err := net.ParseMAC(sharedMAC)
 				Expect(err).ToNot(HaveOccurred())
@@ -169,12 +169,12 @@ var _ = Describe("Cross-Type MAC Collision Detection",
 				expectMACCollisionGauge(normalizedMAC.String(), 2)
 
 				By("Deleting the colliding Pod")
-				err = testClient.K8sClient.CoreV1().Pods(TestNamespace).Delete(context.TODO(), pod1.Name, metav1.DeleteOptions{})
+				err = testClient.K8sClient.CoreV1().Pods(TestNamespace).Delete(context.Background(), pod1.Name, metav1.DeleteOptions{})
 				Expect(err).ToNot(HaveOccurred())
 
 				By("Waiting for Pod to be deleted")
 				Eventually(func() bool {
-					_, getErr := testClient.K8sClient.CoreV1().Pods(pod1.Namespace).Get(context.TODO(), pod1.Name, metav1.GetOptions{})
+					_, getErr := testClient.K8sClient.CoreV1().Pods(pod1.Namespace).Get(context.Background(), pod1.Name, metav1.GetOptions{})
 					return apierrors.IsNotFound(getErr)
 				}).WithTimeout(timeout).WithPolling(pollingInterval).Should(BeTrue())
 

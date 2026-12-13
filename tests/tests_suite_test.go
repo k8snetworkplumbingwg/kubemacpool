@@ -72,7 +72,7 @@ func getPodContainerLogs(podName, containerName string) (string, error) {
 	req := testClient.K8sClient.CoreV1().Pods(managerNamespace).GetLogs(podName, &corev1.PodLogOptions{
 		Container: containerName,
 	})
-	podLogs, err := req.Stream(context.TODO())
+	podLogs, err := req.Stream(context.Background())
 	if err != nil {
 		return "", err
 	}
@@ -185,7 +185,7 @@ func logPodContainersLogs(podName string, containers []corev1.Container, failure
 }
 
 func logService(serviceNamespace, serviceName string, failureCount int) error {
-	service, err := testClient.K8sClient.CoreV1().Services(serviceNamespace).Get(context.TODO(), serviceName, metav1.GetOptions{})
+	service, err := testClient.K8sClient.CoreV1().Services(serviceNamespace).Get(context.Background(), serviceName, metav1.GetOptions{})
 	if err != nil {
 		return err
 	}
@@ -204,7 +204,7 @@ func logService(serviceNamespace, serviceName string, failureCount int) error {
 }
 
 func logEndpoints(endpointNamespace, endpointName string, failureCount int) error {
-	endpoint, err := testClient.K8sClient.CoreV1().Endpoints(endpointNamespace).Get(context.TODO(), endpointName, metav1.GetOptions{})
+	endpoint, err := testClient.K8sClient.CoreV1().Endpoints(endpointNamespace).Get(context.Background(), endpointName, metav1.GetOptions{})
 	if err != nil {
 		return err
 	}
@@ -224,7 +224,7 @@ func logEndpoints(endpointNamespace, endpointName string, failureCount int) erro
 
 func logPods(podsNamespace string, failureCount int) error {
 	var errs []error
-	podList, err := testClient.K8sClient.CoreV1().Pods(podsNamespace).List(context.TODO(),
+	podList, err := testClient.K8sClient.CoreV1().Pods(podsNamespace).List(context.Background(),
 		metav1.ListOptions{LabelSelector: "app=kubemacpool"})
 	if err != nil {
 		return err
@@ -232,7 +232,7 @@ func logPods(podsNamespace string, failureCount int) error {
 
 	for i := range podList.Items {
 		pod := &podList.Items[i]
-		podYaml, err := testClient.K8sClient.CoreV1().Pods(podsNamespace).Get(context.TODO(), pod.Name, metav1.GetOptions{})
+		podYaml, err := testClient.K8sClient.CoreV1().Pods(podsNamespace).Get(context.Background(), pod.Name, metav1.GetOptions{})
 		if err != nil {
 			errs = append(errs, err)
 		}
@@ -259,7 +259,7 @@ func logPods(podsNamespace string, failureCount int) error {
 }
 
 func logNetworkPolicies(namespace string, failureCount int) error {
-	npList, err := testClient.K8sClient.NetworkingV1().NetworkPolicies(namespace).List(context.TODO(), metav1.ListOptions{})
+	npList, err := testClient.K8sClient.NetworkingV1().NetworkPolicies(namespace).List(context.Background(), metav1.ListOptions{})
 	if err != nil {
 		return err
 	}
@@ -279,14 +279,14 @@ func logNetworkPolicies(namespace string, failureCount int) error {
 
 func logConfigMaps(namespace string, failureCount int) error {
 	var errs []error
-	configMapList, err := testClient.K8sClient.CoreV1().ConfigMaps(namespace).List(context.TODO(), metav1.ListOptions{})
+	configMapList, err := testClient.K8sClient.CoreV1().ConfigMaps(namespace).List(context.Background(), metav1.ListOptions{})
 	if err != nil {
 		return err
 	}
 
 	for i := range configMapList.Items {
 		configMap := &configMapList.Items[i]
-		configMapYaml, err := testClient.K8sClient.CoreV1().ConfigMaps(namespace).Get(context.TODO(), configMap.Name, metav1.GetOptions{})
+		configMapYaml, err := testClient.K8sClient.CoreV1().ConfigMaps(namespace).Get(context.Background(), configMap.Name, metav1.GetOptions{})
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -313,7 +313,7 @@ func logConfigMaps(namespace string, failureCount int) error {
 func logVirtualMachines(failureCount int) error {
 	var errs []error
 	vmList := &kubevirtv1.VirtualMachineList{}
-	err := testClient.CRClient.List(context.TODO(), vmList)
+	err := testClient.CRClient.List(context.Background(), vmList)
 	if err != nil {
 		return err
 	}
@@ -331,7 +331,7 @@ func logVirtualMachines(failureCount int) error {
 			errs = append(errs, err)
 		}
 
-		events, err := testClient.K8sClient.CoreV1().Events(vm.Namespace).List(context.TODO(), metav1.ListOptions{
+		events, err := testClient.K8sClient.CoreV1().Events(vm.Namespace).List(context.Background(), metav1.ListOptions{
 			FieldSelector: fmt.Sprintf("involvedObject.name=%s,involvedObject.kind=VirtualMachine", vm.Name),
 		})
 		if err != nil {
@@ -359,7 +359,7 @@ func logVirtualMachines(failureCount int) error {
 
 func logVirtualMachineInstances(failureCount int) error {
 	vmiList := &kubevirtv1.VirtualMachineInstanceList{}
-	err := testClient.CRClient.List(context.TODO(), vmiList)
+	err := testClient.CRClient.List(context.Background(), vmiList)
 	if err != nil {
 		return err
 	}
@@ -379,7 +379,7 @@ func logVirtualMachineInstances(failureCount int) error {
 	var allEvents []corev1.Event
 	for i := range vmiList.Items {
 		vmi := &vmiList.Items[i]
-		events, eventsErr := testClient.K8sClient.CoreV1().Events(vmi.Namespace).List(context.TODO(), metav1.ListOptions{
+		events, eventsErr := testClient.K8sClient.CoreV1().Events(vmi.Namespace).List(context.Background(), metav1.ListOptions{
 			FieldSelector: fmt.Sprintf("involvedObject.name=%s,involvedObject.kind=VirtualMachineInstance", vmi.Name),
 		})
 		if eventsErr != nil {
@@ -404,7 +404,7 @@ func logVirtualMachineInstances(failureCount int) error {
 
 func logAllPods(failureCount int) error {
 	// Log all pods from all namespaces
-	podList, err := testClient.K8sClient.CoreV1().Pods("").List(context.TODO(), metav1.ListOptions{})
+	podList, err := testClient.K8sClient.CoreV1().Pods("").List(context.Background(), metav1.ListOptions{})
 	if err != nil {
 		return fmt.Errorf("failed to list all pods: %v", err)
 	}
@@ -427,7 +427,7 @@ func logNetworkAttachmentDefinitions(failureCount int) error {
 	result := testClient.K8sClient.ExtensionsV1beta1().RESTClient().
 		Get().
 		RequestURI("/apis/k8s.cni.cncf.io/v1/network-attachment-definitions").
-		Do(context.TODO())
+		Do(context.Background())
 
 	if result.Error() != nil {
 		return fmt.Errorf("failed to list network attachment definitions: %v", result.Error())
@@ -455,7 +455,7 @@ func logNetworkAttachmentDefinitions(failureCount int) error {
 
 func logNamespaces(failureCount int) error {
 	// Log all namespaces
-	namespaceList, err := testClient.K8sClient.CoreV1().Namespaces().List(context.TODO(), metav1.ListOptions{})
+	namespaceList, err := testClient.K8sClient.CoreV1().Namespaces().List(context.Background(), metav1.ListOptions{})
 	if err != nil {
 		return fmt.Errorf("failed to list namespaces: %v", err)
 	}
@@ -476,7 +476,7 @@ func logNamespaces(failureCount int) error {
 func logVirtualMachineInstanceMigrations(failureCount int) error {
 	// Log all VMIMs from all namespaces
 	vmimList := &kubevirtv1.VirtualMachineInstanceMigrationList{}
-	err := testClient.CRClient.List(context.TODO(), vmimList)
+	err := testClient.CRClient.List(context.Background(), vmimList)
 	if err != nil {
 		return fmt.Errorf("failed to list virtual machine instance migrations: %v", err)
 	}
@@ -498,7 +498,7 @@ func logKubevirtPods(failureCount int) error {
 	kubevirtArtifactDir := artifactDir + "kubevirt/"
 
 	// Get all pods in kubevirt namespace
-	podList, err := testClient.K8sClient.CoreV1().Pods(kubevirtNamespace).List(context.TODO(), metav1.ListOptions{})
+	podList, err := testClient.K8sClient.CoreV1().Pods(kubevirtNamespace).List(context.Background(), metav1.ListOptions{})
 	if err != nil {
 		return fmt.Errorf("failed to list pods in kubevirt namespace: %v", err)
 	}
@@ -533,7 +533,7 @@ func getPodContainerLogsFromNamespace(podName, containerName, namespace string) 
 	req := testClient.K8sClient.CoreV1().Pods(namespace).GetLogs(podName, &corev1.PodLogOptions{
 		Container: containerName,
 	})
-	podLogs, err := req.Stream(context.TODO())
+	podLogs, err := req.Stream(context.Background())
 	if err != nil {
 		return "", err
 	}
@@ -557,7 +557,8 @@ func logKubevirtConfig(failureCount int) error {
 	kubevirtArtifactDir := artifactDir + "kubevirt/"
 
 	// Get kubevirt-config ConfigMap if it exists
-	configMap, err := testClient.K8sClient.CoreV1().ConfigMaps(kubevirtNamespace).Get(context.TODO(), "kubevirt-config", metav1.GetOptions{})
+	configMap, err := testClient.K8sClient.CoreV1().ConfigMaps(kubevirtNamespace).Get(context.Background(),
+		"kubevirt-config", metav1.GetOptions{})
 	if err != nil {
 		// ConfigMap might not exist, that's okay
 		fmt.Printf("Note: kubevirt-config ConfigMap not found (this is okay if using defaults): %v\n", err)
@@ -575,7 +576,7 @@ func logKubevirtConfig(failureCount int) error {
 
 	// Get KubeVirt CR
 	kubevirtList := &kubevirtv1.KubeVirtList{}
-	err = testClient.CRClient.List(context.TODO(), kubevirtList)
+	err = testClient.CRClient.List(context.Background(), kubevirtList)
 	if err != nil {
 		return fmt.Errorf("failed to list KubeVirt CRs: %v", err)
 	}
@@ -594,7 +595,7 @@ func logKubevirtConfig(failureCount int) error {
 }
 
 func logNodes(failureCount int) error {
-	nodeList, err := testClient.K8sClient.CoreV1().Nodes().List(context.TODO(), metav1.ListOptions{})
+	nodeList, err := testClient.K8sClient.CoreV1().Nodes().List(context.Background(), metav1.ListOptions{})
 	if err != nil {
 		return fmt.Errorf("failed to list nodes: %v", err)
 	}

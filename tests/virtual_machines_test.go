@@ -35,7 +35,7 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 	BeforeEach(func() {
 		By("Verify that there are no VMs left from previous tests")
 		currentVMList := &kubevirtv1.VirtualMachineList{}
-		err := testClient.CRClient.List(context.TODO(), currentVMList)
+		err := testClient.CRClient.List(context.Background(), currentVMList)
 		Expect(err).ToNot(HaveOccurred(), "Should successfully list add VMs")
 		Expect(len(currentVMList.Items)).To(BeZero(), "There should be no VM's in the cluster before a test")
 
@@ -53,18 +53,18 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 		})
 		AfterEach(func() {
 			vmList := &kubevirtv1.VirtualMachineList{}
-			err := testClient.CRClient.List(context.TODO(), vmList)
+			err := testClient.CRClient.List(context.Background(), vmList)
 			Expect(err).ToNot(HaveOccurred())
 
 			for i := range vmList.Items {
 				vmObject := &vmList.Items[i]
-				err := testClient.CRClient.Delete(context.TODO(), vmObject)
+				err := testClient.CRClient.Delete(context.Background(), vmObject)
 				Expect(err).ToNot(HaveOccurred())
 			}
 
 			Eventually(func() int {
 				vmList := &kubevirtv1.VirtualMachineList{}
-				listErr := testClient.CRClient.List(context.TODO(), vmList)
+				listErr := testClient.CRClient.List(context.Background(), vmList)
 				Expect(listErr).ToNot(HaveOccurred())
 				return len(vmList.Items)
 
@@ -84,14 +84,14 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 			Context("and applying a dryRun vm create request", func() {
 				It("should allocate a MAC address without persisting the VM", Label(MACAllocationLabel), func() {
 					vm := CreateVMObject(TestNamespace, []kubevirtv1.Interface{newInterface("br", "")}, []kubevirtv1.Network{newNetwork("br")})
-					Expect(testClient.CRClient.Create(context.TODO(), vm, client.DryRunAll)).To(Succeed())
+					Expect(testClient.CRClient.Create(context.Background(), vm, client.DryRunAll)).To(Succeed())
 
 					_, err := net.ParseMAC(vm.Spec.Template.Spec.Domain.Devices.Interfaces[0].MacAddress)
 					Expect(err).ToNot(HaveOccurred(), "dry run should return a valid MAC address")
 
 					By("verifying the vm does not exist")
 					fetchedVM := &kubevirtv1.VirtualMachine{}
-					err = testClient.CRClient.Get(context.TODO(), client.ObjectKey{Namespace: vm.Namespace, Name: vm.Name}, fetchedVM)
+					err = testClient.CRClient.Get(context.Background(), client.ObjectKey{Namespace: vm.Namespace, Name: vm.Name}, fetchedVM)
 					Expect(apierrors.IsNotFound(err)).To(BeTrue(), "dry-run vm should not be persisted")
 				})
 			})
@@ -99,11 +99,11 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 			Context("and a simple vm is applied", func() {
 				It("should not remove the transactions timestamp annotation", Label(MACAllocationLabel), func() {
 					vm := CreateVMObject(TestNamespace, []kubevirtv1.Interface{newInterface("br", "")}, []kubevirtv1.Network{newNetwork("br")})
-					err := testClient.CRClient.Create(context.TODO(), vm)
+					err := testClient.CRClient.Create(context.Background(), vm)
 					Expect(err).ToNot(HaveOccurred())
 
 					Consistently(func() (string, error) {
-						err = testClient.CRClient.Get(context.TODO(), client.ObjectKey{Namespace: vm.Namespace, Name: vm.Name}, vm)
+						err = testClient.CRClient.Get(context.Background(), client.ObjectKey{Namespace: vm.Namespace, Name: vm.Name}, vm)
 						if err != nil {
 							return "", err
 						}
@@ -119,7 +119,7 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 						var err error
 						vm := CreateVMObject(TestNamespace, []kubevirtv1.Interface{newInterface("br1", "02:00:00:00:ff:ff"),
 							newInterface("br2", "02:00:00:00:ff:ff")}, []kubevirtv1.Network{newNetwork("br1"), newNetwork("br2")})
-						err = testClient.CRClient.Create(context.TODO(), vm)
+						err = testClient.CRClient.Create(context.Background(), vm)
 						Expect(err).To(HaveOccurred())
 						Expect(err).To(MatchError(ContainSubstring("duplicate MAC address")))
 					})
@@ -129,7 +129,7 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 						var err error
 						vm := CreateVMObject(TestNamespace, []kubevirtv1.Interface{newInterface("br1", "06:00:00:00:00:00"),
 							newInterface("br2", "06:00:00:00:00:00")}, []kubevirtv1.Network{newNetwork("br1"), newNetwork("br2")})
-						err = testClient.CRClient.Create(context.TODO(), vm)
+						err = testClient.CRClient.Create(context.Background(), vm)
 						Expect(err).To(HaveOccurred())
 						Expect(err).To(MatchError(ContainSubstring("duplicate MAC address")))
 					})
@@ -149,7 +149,7 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 					updateObject := vm1.DeepCopy()
 
 					var err error
-					err = testClient.CRClient.Create(context.TODO(), vm1)
+					err = testClient.CRClient.Create(context.Background(), vm1)
 					Expect(err).ToNot(HaveOccurred())
 
 					updateObject.ObjectMeta = *vm1.ObjectMeta.DeepCopy()
@@ -160,11 +160,11 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 					}
 
 					err = retry.RetryOnConflict(retry.DefaultRetry, func() error {
-						err = testClient.CRClient.Get(context.TODO(),
+						err = testClient.CRClient.Get(context.Background(),
 							client.ObjectKey{Namespace: updateObject.Namespace, Name: updateObject.Name}, updateObject)
 						Expect(err).ToNot(HaveOccurred())
 
-						err = testClient.CRClient.Update(context.TODO(), updateObject)
+						err = testClient.CRClient.Update(context.Background(), updateObject)
 						return err
 					})
 					Expect(err).ToNot(HaveOccurred())
@@ -183,24 +183,24 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 						var err error
 						vm = CreateVMObject(TestNamespace, []kubevirtv1.Interface{newInterface("br", "")},
 							[]kubevirtv1.Network{newNetwork("br")})
-						err = testClient.CRClient.Create(context.TODO(), vm)
+						err = testClient.CRClient.Create(context.Background(), vm)
 						Expect(err).ToNot(HaveOccurred())
 						By("checking the original created vm does not have a finalizer")
 						Expect(vm.GetFinalizers()).ToNot(ContainElements(pool_manager.RuntimeObjectFinalizerName), "vm should have a finalizer")
 						By("adding a finalizer to the vm")
 						Expect(addFinalizer(vm, pool_manager.RuntimeObjectFinalizerName)).To(Succeed(),
 							"Should succeed adding the legacy finalizer to the vm")
-						err = testClient.CRClient.Get(context.TODO(), client.ObjectKey{Namespace: vm.Namespace, Name: vm.Name}, vm)
+						err = testClient.CRClient.Get(context.Background(), client.ObjectKey{Namespace: vm.Namespace, Name: vm.Name}, vm)
 						Expect(err).ToNot(HaveOccurred())
 						Expect(vm.GetFinalizers()).To(ContainElements(pool_manager.RuntimeObjectFinalizerName), "vm should have a finalizer")
 					})
 					It("should allow vm removal", Label(MACAllocationLabel), func() {
 						By("deleting the vm")
-						err := testClient.CRClient.Delete(context.TODO(), vm)
+						err := testClient.CRClient.Delete(context.Background(), vm)
 						Expect(err).ToNot(HaveOccurred())
 
 						Eventually(func() error {
-							err = testClient.CRClient.Get(context.TODO(), client.ObjectKey{Namespace: vm.Namespace, Name: vm.Name}, vm)
+							err = testClient.CRClient.Get(context.Background(), client.ObjectKey{Namespace: vm.Namespace, Name: vm.Name}, vm)
 							return err
 						}, timeout, pollingInterval).Should(SatisfyAll(HaveOccurred(), WithTransform(apierrors.IsNotFound, BeTrue())),
 							"should remove the finalizer and delete the vm")
@@ -231,7 +231,7 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 						[]kubevirtv1.Network{newNetwork(nadName)})
 					runStrategyAlways := kubevirtv1.RunStrategyAlways
 					vm.Spec.RunStrategy = &runStrategyAlways
-					Expect(testClient.CRClient.Create(context.TODO(), vm)).To(Succeed())
+					Expect(testClient.CRClient.Create(context.Background(), vm)).To(Succeed())
 
 					By("Waiting for initial VMI to reach Running phase")
 					vmNamespace := vm.Namespace
@@ -242,7 +242,7 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 						if phase == kubevirtv1.Running {
 							// Capture the UID of the initial VMI
 							vmi := &kubevirtv1.VirtualMachineInstance{}
-							err := testClient.CRClient.Get(context.TODO(),
+							err := testClient.CRClient.Get(context.Background(),
 								client.ObjectKey{Namespace: vmNamespace, Name: vmName}, vmi)
 							if err == nil {
 								initialVMIUID = string(vmi.UID)
@@ -260,7 +260,7 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 					var newVMIUID string
 					Eventually(func(g Gomega) {
 						vmi := &kubevirtv1.VirtualMachineInstance{}
-						err := testClient.CRClient.Get(context.TODO(),
+						err := testClient.CRClient.Get(context.Background(),
 							client.ObjectKey{Namespace: vmNamespace, Name: vmName}, vmi)
 						g.Expect(err).ToNot(HaveOccurred())
 
@@ -293,7 +293,7 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 				It("should create a VM object without a MAC assigned", func() {
 					vm := CreateVMObject(unmanagedNamespace, []kubevirtv1.Interface{newInterface("br", "")},
 						[]kubevirtv1.Network{newNetwork("br")})
-					err := testClient.CRClient.Create(context.TODO(), vm)
+					err := testClient.CRClient.Create(context.Background(), vm)
 					Expect(err).ToNot(HaveOccurred(), "Should succeed creating the vm")
 					Expect(vm.Spec.Template.Spec.Domain.Devices.Interfaces[0].MacAddress).Should(Equal(""),
 						"should not allocate a mac to the non-opted-in vm")
@@ -316,7 +316,7 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 				It("should create a VM object without a MAC assigned", Label(MACAllocationLabel), func() {
 					vm := CreateVMObject(unmanagedNamespace, []kubevirtv1.Interface{newInterface("br", "")},
 						[]kubevirtv1.Network{newNetwork("br")})
-					err := testClient.CRClient.Create(context.TODO(), vm)
+					err := testClient.CRClient.Create(context.Background(), vm)
 					Expect(err).ToNot(HaveOccurred(), "Should succeed creating the vm")
 					Expect(vm.Spec.Template.Spec.Domain.Devices.Interfaces[0].MacAddress).Should(Equal(""),
 						"should not allocate a mac to the opted-out vm")
@@ -331,7 +331,7 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 
 					By(fmt.Sprintf("Adding a vm with a Mac Address %s in the managed namespace", macAddress))
 					vm1 := CreateVMObject(TestNamespace, []kubevirtv1.Interface{newInterface("br1", macAddress)}, []kubevirtv1.Network{newNetwork("br1")})
-					err = testClient.CRClient.Create(context.TODO(), vm1)
+					err = testClient.CRClient.Create(context.Background(), vm1)
 					Expect(err).ToNot(HaveOccurred())
 					Expect(net.ParseMAC(vm1.Spec.Template.Spec.Domain.Devices.Interfaces[0].MacAddress)).ToNot(BeEmpty(),
 						"Should successfully parse mac address")
@@ -342,7 +342,7 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 					conflictingVM = CreateVMObject(OtherTestNamespace,
 						[]kubevirtv1.Interface{newInterface("br1", macAddress)},
 						[]kubevirtv1.Network{newNetwork("br1")})
-					err = testClient.CRClient.Create(context.TODO(), conflictingVM)
+					err = testClient.CRClient.Create(context.Background(), conflictingVM)
 					Expect(err).ToNot(HaveOccurred())
 					Expect(net.ParseMAC(conflictingVM.Spec.Template.Spec.Domain.Devices.Interfaces[0].MacAddress)).ToNot(BeEmpty(),
 						"Should successfully parse mac address")
@@ -371,12 +371,12 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 						fmt.Sprintf("metric %s does not have the expected value %s", expectedMetric, expectedValue))
 
 					By("mitigating the conflict by deleting the vm with the conflicting Mac Address")
-					err = testClient.CRClient.Delete(context.TODO(), conflictingVM)
+					err = testClient.CRClient.Delete(context.Background(), conflictingVM)
 					Expect(err).ToNot(HaveOccurred())
 
 					By("waiting for VM to be fully deleted")
 					Eventually(func() bool {
-						err = testClient.CRClient.Get(context.TODO(),
+						err = testClient.CRClient.Get(context.Background(),
 							client.ObjectKey{Namespace: conflictingVM.Namespace, Name: conflictingVM.Name}, conflictingVM)
 						return apierrors.IsNotFound(err)
 					}, timeout, pollingInterval).Should(BeTrue(), "conflicting VM should be deleted")

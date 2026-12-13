@@ -59,13 +59,13 @@ func getMetrics(token string) (string, error) {
 
 func getManagerPods() (*v1.PodList, error) {
 	deployment, err := testClient.K8sClient.AppsV1().Deployments(managerNamespace).Get(
-		context.TODO(), names.MANAGER_DEPLOYMENT, metav1.GetOptions{})
+		context.Background(), names.MANAGER_DEPLOYMENT, metav1.GetOptions{})
 	if err != nil {
 		return nil, err
 	}
 
 	labelSelector := labels.Set(deployment.Spec.Selector.MatchLabels).String()
-	podList, err := testClient.K8sClient.CoreV1().Pods(managerNamespace).List(context.TODO(),
+	podList, err := testClient.K8sClient.CoreV1().Pods(managerNamespace).List(context.Background(),
 		metav1.ListOptions{LabelSelector: labelSelector})
 	if err != nil {
 		return nil, err
@@ -166,7 +166,7 @@ func (p *PromClient) getAuthorizationTokenForPrometheus() string {
 	var token string
 	Eventually(func() bool {
 		treq, err := testClient.K8sClient.CoreV1().ServiceAccounts(p.namespace).CreateToken(
-			context.TODO(),
+			context.Background(),
 			"prometheus-k8s",
 			&authenticationv1.TokenRequest{
 				Spec: authenticationv1.TokenRequestSpec{
@@ -201,7 +201,7 @@ func initializePromClient(prometheusURL, token string) promApiv1.API {
 
 // getAlertByName returns the alert with the given name, or nil if not found
 func (p *PromClient) getAlertByName(alertName string) (*promApiv1.Alert, error) {
-	alerts, err := p.client.Alerts(context.TODO())
+	alerts, err := p.client.Alerts(context.Background())
 	if err != nil {
 		return nil, err
 	}

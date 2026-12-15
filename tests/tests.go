@@ -2,7 +2,6 @@ package tests
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -37,7 +36,6 @@ import (
 const (
 	TestNamespace                = "kubemacpool-test"
 	OtherTestNamespace           = "kubemacpool-test-alternative"
-	podNamespaceOptInLabel       = "mutatepods.kubemacpool.io"
 	vmNamespaceOptInLabel        = "mutatevirtualmachines.kubemacpool.io"
 	deploymentContainerName      = "manager"
 	optInMode                    = "opt-in"
@@ -49,7 +47,6 @@ const (
 	namespaceDeleteInterval    = 5 * time.Second
 	deploymentUpdateTimeout    = 30 * time.Second
 	deploymentUpdateInterval   = 3 * time.Second
-	replicaWaitTimeout         = 2 * time.Minute
 	podDeleteTimeout           = 2 * time.Minute
 	podDeleteInterval          = 1 * time.Second
 	deploymentAvailableTimeout = 2 * time.Minute
@@ -133,17 +130,6 @@ func CreateVMObject(namespace string, interfaces []kubevirtv1.Interface, network
 	vm.Spec.Template.Spec.Networks = networks
 
 	return vm
-}
-
-func createPodObject() *corev1.Pod {
-	podName := randName("testpod")
-	podObject := corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: podName},
-		Spec: corev1.PodSpec{TerminationGracePeriodSeconds: &gracePeriodSeconds,
-			Containers: []corev1.Container{{Name: "test",
-				Image:   "centos",
-				Command: []string{"/bin/bash", "-c", "sleep INF"}}}}}
-
-	return &podObject
 }
 
 func randName(name string) string {
@@ -296,59 +282,6 @@ func checkKubemacpoolCrash() error {
 			}
 		}
 	}
-	return nil
-}
-
-func changeManagerReplicas(numOfReplica int32) error {
-	return changeReplicas(names.MANAGER_DEPLOYMENT, numOfReplica)
-}
-
-func changeReplicas(managerName string, numOfReplica int32) error {
-	By(fmt.Sprintf("updating deployment %s, pod replicas to be %d", managerName, numOfReplica))
-	var indentedDeployment []byte
-	Eventually(func() error {
-		managerDeployment, err := testClient.K8sClient.AppsV1().Deployments(managerNamespace).Get(context.Background(),
-			managerName, metav1.GetOptions{})
-		if err != nil {
-			return err
-		}
-		indentedDeployment, err = json.MarshalIndent(managerDeployment, "", "\t")
-		if err != nil {
-			return err
-		}
-
-		managerDeployment.Spec.Replicas = &numOfReplica
-
-		_, err = testClient.K8sClient.AppsV1().Deployments(managerNamespace).Update(context.Background(),
-			managerDeployment, metav1.UpdateOptions{})
-		if err != nil {
-			return err
-		}
-
-		return nil
-	}, deploymentUpdateTimeout, deploymentUpdateInterval).ShouldNot(HaveOccurred(),
-		"failed to update number of replicas on deployment:\n%v", string(indentedDeployment))
-
-	By(fmt.Sprintf("Waiting for expected ready pods to be %d", numOfReplica))
-	Eventually(func() bool {
-		managerDeployment, err := testClient.K8sClient.AppsV1().Deployments(managerNamespace).Get(context.Background(),
-			managerName, metav1.GetOptions{})
-		if err != nil {
-			return false
-		}
-		indentedDeployment, err = json.MarshalIndent(managerDeployment, "", "\t")
-		if err != nil {
-			return false
-		}
-
-		if managerDeployment.Status.ReadyReplicas != numOfReplica {
-			return false
-		}
-
-		return true
-	}, replicaWaitTimeout, deploymentUpdateInterval).Should(BeTrue(),
-		"failed to change kubemacpool deployment number of replicas.\n deployment:\n%v", string(indentedDeployment))
-
 	return nil
 }
 
@@ -629,35 +562,6 @@ func setCollisionDetection(flagName string, enabled bool) {
 		g.Expect(deployment.Status.AvailableReplicas).To(Equal(replicas))
 	}).WithTimeout(deploymentAvailableTimeout).WithPolling(deploymentUpdateInterval).Should(Succeed(),
 		"manager Deployment should finish rolling out the collision configuration")
-}
-
-func optInNamespaceForPods(namespace string) {
-	By(fmt.Sprintf("opting in namespace %s for pod MAC allocation", namespace))
-	Expect(addLabelsToNamespace(namespace, map[string]string{podNamespaceOptInLabel: "allocate"})).To(Succeed(),
-		"should be able to add opt-in label to namespace")
-
-	probeNadName := randName("probe-nad")
-	Expect(createNetworkAttachmentDefinition(namespace, probeNadName)).To(Succeed(),
-		"should create probe NAD for opt-in verification")
-	defer func() {
-		Expect(deleteNetworkAttachmentDefinition(namespace, probeNadName)).To(Succeed(),
-			"should delete probe NAD after opt-in verification")
-	}()
-
-	By("waiting for webhook to recognize namespace as opted-in for pods")
-	Eventually(func(g Gomega) {
-		pod := NewCollisionPod(namespace, "webhook-probe",
-			WithMultusNetwork(probeNadName, ""))
-		created, createErr := testClient.K8sClient.CoreV1().Pods(namespace).Create(
-			context.Background(),
-			pod,
-			metav1.CreateOptions{DryRun: []string{metav1.DryRunAll}},
-		)
-		g.Expect(createErr).To(Succeed())
-		macAnnotation := created.Annotations["k8s.v1.cni.cncf.io/networks"]
-		g.Expect(macAnnotation).To(ContainSubstring("mac"),
-			"Pod should have MAC allocated by webhook in opted-in namespace")
-	}, webhookPropagationTimeout, webhookPropagationInterval).Should(Succeed())
 }
 
 func addFinalizer(virtualMachine *kubevirtv1.VirtualMachine, finalizerName string) error {

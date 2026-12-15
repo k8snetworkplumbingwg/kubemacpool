@@ -37,10 +37,6 @@ var _ = Describe("Pod MAC Collision Detection",
 		})
 
 		Context("Pod-Pod Collision Detection", func() {
-			BeforeEach(func() {
-				optInNamespaceForPods(TestNamespace)
-			})
-
 			AfterEach(func() {
 				cleanupTestPodsInNamespaces(testNamespaces)
 			})
@@ -385,13 +381,12 @@ var _ = Describe("Pod MAC Collision Detection",
 				cleanupTestPodsInNamespaces(testNamespaces)
 			})
 
-			Context("when enabled independently of allocation", func() {
+			Context("when enabled regardless of namespace labels", func() {
 				var nadName string
 
 				BeforeEach(func() {
 					Expect(addLabelsToNamespace(managedNamespace,
 						map[string]string{
-							podNamespaceOptInLabel:   "ignore",
 							names.K8S_RUNLABEL:       "0",
 							names.OPENSHIFT_RUNLABEL: "1",
 						})).To(Succeed())
@@ -403,7 +398,7 @@ var _ = Describe("Pod MAC Collision Detection",
 					Expect(deleteNetworkAttachmentDefinition(managedNamespace, nadName)).To(Succeed())
 				})
 
-				It("should detect collisions despite allocation and critical-namespace labels", Label(MetricsLabel), func() {
+				It("should detect collisions despite critical-namespace labels", Label(MetricsLabel), func() {
 					const sharedMAC = "02:00:00:00:bb:60"
 
 					pod1 := NewCollisionPod(managedNamespace, "test-pod-optin-1",

@@ -31,10 +31,6 @@ var _ = Describe("Cross-Type MAC Collision Detection",
 			}
 		})
 
-		BeforeEach(func() {
-			optInNamespaceForPods(TestNamespace)
-		})
-
 		AfterEach(func() {
 			cleanupTestPodsInNamespaces(testNamespaces)
 

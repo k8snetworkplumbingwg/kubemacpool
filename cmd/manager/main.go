@@ -150,11 +150,37 @@ func runCertManager() {
 
 }
 
+type collisionDetectionFlag bool
+
+func (f *collisionDetectionFlag) String() string {
+	if bool(*f) {
+		return "enable"
+	}
+	return "disable"
+}
+
+func (f *collisionDetectionFlag) Set(value string) error {
+	switch value {
+	case "enable":
+		*f = true
+	case "disable":
+		*f = false
+	default:
+		return fmt.Errorf("expected enable or disable, got %q", value)
+	}
+	return nil
+}
+
 func runKubemacpoolManager() {
 	var logType, metricsAddr string
 	var waitingTime int
 	var tlsMinVersion, tlsCiphers, tlsGroups string
+	collisionDetection := poolmanager.CollisionDetectionConfig{VMIsEnabled: true}
 
+	flag.Var((*collisionDetectionFlag)(&collisionDetection.PodsEnabled),
+		names.POD_COLLISION_DETECTION_ARG, "Pod MAC collision detection: enable or disable.")
+	flag.Var((*collisionDetectionFlag)(&collisionDetection.VMIsEnabled),
+		names.VMI_COLLISION_DETECTION_ARG, "VMI MAC collision detection: enable or disable.")
 	flag.StringVar(&metricsAddr, "metrics-addr", ":8443", "The address the metric endpoint binds to.")
 	flag.StringVar(&logType, "v", "production", "Log type (debug/production).")
 	flag.IntVar(&waitingTime, names.WAIT_TIME_ARG, 600, "waiting time to release the mac if object was not created")
@@ -205,7 +231,8 @@ func runKubemacpoolManager() {
 		os.Exit(1)
 	}
 
-	kubemacpoolManager := manager.NewKubeMacPoolManager(podNamespace, podName, metricsAddr, waitingTime, *tlsConfig)
+	kubemacpoolManager := manager.NewKubeMacPoolManager(podNamespace, podName, metricsAddr, waitingTime,
+		collisionDetection, *tlsConfig)
 
 	err = kubemacpoolManager.Run(rangeStart, rangeEnd)
 	if err != nil {

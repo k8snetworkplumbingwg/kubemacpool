@@ -17,19 +17,23 @@ limitations under the License.
 package controller
 
 import (
+	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 
 	"github.com/k8snetworkplumbingwg/kubemacpool/pkg/controller/maccollision"
 	pool_manager "github.com/k8snetworkplumbingwg/kubemacpool/pkg/pool-manager"
 )
 
-func init() {
-	AddToManagerFuncs = append(AddToManagerFuncs, addVMICollisionController)
-}
+func addVMICollisionController(
+	mgr manager.Manager, poolManager *pool_manager.PoolManager, config maccollision.CollisionDetectionConfig,
+) error {
+	if !config.VMIsEnabled {
+		logf.Log.Info("VMI MAC collision detection is disabled")
+		return nil
+	}
 
-func addVMICollisionController(mgr manager.Manager, poolManager *pool_manager.PoolManager) error {
 	if poolManager.IsKubevirtEnabled() {
-		return maccollision.SetupWithManager(mgr, poolManager)
+		return maccollision.SetupWithManager(mgr, poolManager, config)
 	}
 
 	return nil

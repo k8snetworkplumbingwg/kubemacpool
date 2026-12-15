@@ -35,5 +35,8 @@ func AddToManager(
 			return err
 		}
 	}
-	return nil
+	if err := addPodCollisionController(m, poolManager, collisionDetection); err != nil {
+		return err
+	}
+	return addVMICollisionController(m, poolManager, collisionDetection)
 }

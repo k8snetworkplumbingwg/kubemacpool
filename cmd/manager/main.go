@@ -34,6 +34,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/manager/signals"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
+	"github.com/k8snetworkplumbingwg/kubemacpool/pkg/controller/maccollision"
 	"github.com/k8snetworkplumbingwg/kubemacpool/pkg/manager"
 	"github.com/k8snetworkplumbingwg/kubemacpool/pkg/names"
 	poolmanager "github.com/k8snetworkplumbingwg/kubemacpool/pkg/pool-manager"
@@ -154,7 +155,12 @@ func runKubemacpoolManager() {
 	var logType, metricsAddr string
 	var waitingTime int
 	var tlsMinVersion, tlsCiphers, tlsGroups string
+	var disablePodCollisionDetection, disableVMICollisionDetection bool
 
+	flag.BoolVar(&disablePodCollisionDetection,
+		names.DISABLE_POD_COLLISION_DETECTION_ARG, false, "Disable Pod MAC collision detection.")
+	flag.BoolVar(&disableVMICollisionDetection,
+		names.DISABLE_VM_COLLISION_DETECTION_ARG, false, "Disable VMI MAC collision detection.")
 	flag.StringVar(&metricsAddr, "metrics-addr", ":8443", "The address the metric endpoint binds to.")
 	flag.StringVar(&logType, "v", "production", "Log type (debug/production).")
 	flag.IntVar(&waitingTime, names.WAIT_TIME_ARG, 600, "waiting time to release the mac if object was not created")
@@ -170,6 +176,11 @@ func runKubemacpoolManager() {
 		"please see https://pkg.go.dev/crypto/tls#CurveID`, "+
 		"When unset or given unknown values, TLS groups are selected by the runtime.")
 	flag.Parse()
+
+	collisionDetection := maccollision.CollisionDetectionConfig{
+		PodsEnabled: !disablePodCollisionDetection,
+		VMIsEnabled: !disableVMICollisionDetection,
+	}
 
 	ctrl.SetLogger(zap.New(zap.UseDevMode(logType != "production")))
 
@@ -205,7 +216,8 @@ func runKubemacpoolManager() {
 		os.Exit(1)
 	}
 
-	kubemacpoolManager := manager.NewKubeMacPoolManager(podNamespace, podName, metricsAddr, waitingTime, *tlsConfig)
+	kubemacpoolManager := manager.NewKubeMacPoolManager(podNamespace, podName, metricsAddr, waitingTime,
+		collisionDetection, *tlsConfig)
 
 	err = kubemacpoolManager.Run(rangeStart, rangeEnd)
 	if err != nil {

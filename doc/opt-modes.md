@@ -9,7 +9,7 @@ The opt-mode can be set for Pods and VirtualMachines separately.
 
 **Note:** The default opt-mode for [testing manifests](../config/test/kubemacpool.yaml) is opt-out for VirtualMachines and Pods. 
 
-**Note:** The default opt-mode for [release manifests](../config/release/kubemacpool.yaml) is opt-out for VirtualMachines and opt-out for Pods.
+**Note:** The default allocation opt-mode for [release manifests](../config/release/kubemacpool.yaml) is opt-out for VirtualMachines and opt-in for Pods.
 
 To set Kubemacpool to allocate all VirtualMachines and Pods by default (For more information on  [opt-out Mode](#How-to-opt-out-kubemacpool-MAC-assignment-for-a-namespace-in-Opt-out-mode)):
 ```bash

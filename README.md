@@ -56,6 +56,11 @@ For more examples see [VirtualMachine Allocation Example Guide](doc/vm-creation-
 A user can specify whether MAC address will be allocated to all VirtualMachines and Pods by default or not.
 For more information, see [Kubemacpool Opt-Modes](doc/opt-modes.md).
 
+### Collision detection
+
+Collision detection is configured independently of MAC allocation.
+For more information, see [Collision detection](doc/collision-detection.md).
+
 ### Certificate handling
 
 Part of the Kubemacpool functionality is implemented as a [kubernetes mutating admission webhook](https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/#mutatingadmissionwebhook) 

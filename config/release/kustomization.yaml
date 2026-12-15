@@ -1,6 +1,16 @@
 bases:
 - ../default
 
+patches:
+  - patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --disable-pod-collision-detection
+    target:
+      kind: Deployment
+      name: kubemacpool-mac-controller-manager
+      namespace: kubemacpool-system
+
 patchesStrategicMerge:
 - manager_image_patch.yaml
 - mutatevirtualmachines_opt_mode_patch.yaml

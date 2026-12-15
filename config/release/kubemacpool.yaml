@@ -276,6 +276,7 @@ spec:
       - args:
         - --v=production
         - --wait-time=300
+        - --disable-pod-collision-detection
         command:
         - /manager
         env:

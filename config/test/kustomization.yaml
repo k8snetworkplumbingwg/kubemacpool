@@ -11,6 +11,14 @@ images:
 - name: quay.io/kubevirt/kubemacpool
   newName: registry:5000/kubevirt/kubemacpool
 patches:
+  - patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/args/2
+        value: --pod-collision-detection=enable
+    target:
+      kind: Deployment
+      name: kubemacpool-mac-controller-manager
+      namespace: kubemacpool-system
   - path: manager_image_patch.yaml
     target:
       kind: Deployment

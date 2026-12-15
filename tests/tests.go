@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"reflect"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -583,8 +584,51 @@ func setVMWebhookOptMode(optMode string) error {
 	return setWebhookOptMode(vmNamespaceOptInLabel, optMode)
 }
 
-func setPodWebhookOptMode(optMode string) error {
-	return setWebhookOptMode(podNamespaceOptInLabel, optMode)
+func setCollisionDetection(flagName string, enabled bool) {
+	value := "disable"
+	if enabled {
+		value = "enable"
+	}
+	By(fmt.Sprintf("Setting %s=%s in the manager Deployment", flagName, value))
+	var generation int64
+	Eventually(func(g Gomega) error {
+		deployment, err := testClient.K8sClient.AppsV1().Deployments(managerNamespace).Get(
+			context.Background(), names.MANAGER_DEPLOYMENT, metav1.GetOptions{})
+		g.Expect(err).ToNot(HaveOccurred(), "should get the manager Deployment")
+		for i := range deployment.Spec.Template.Spec.Containers {
+			container := &deployment.Spec.Template.Spec.Containers[i]
+			if container.Name != deploymentContainerName {
+				continue
+			}
+			flagPrefix := "--" + flagName + "="
+			var args []string
+			for _, arg := range container.Args {
+				if !strings.HasPrefix(arg, flagPrefix) {
+					args = append(args, arg)
+				}
+			}
+			args = append(args, flagPrefix+value)
+			container.Args = args
+			updated, err := testClient.K8sClient.AppsV1().Deployments(managerNamespace).Update(
+				context.Background(), deployment, metav1.UpdateOptions{})
+			g.Expect(err).ToNot(HaveOccurred(), "should update the manager Deployment")
+			generation = updated.Generation
+			return nil
+		}
+		return fmt.Errorf("manager container not found in Deployment %s", deployment.Name)
+	}).WithTimeout(deploymentUpdateTimeout).WithPolling(deploymentUpdateInterval).Should(Succeed(),
+		"should set %s=%s", flagName, value)
+	Eventually(func(g Gomega) {
+		deployment, err := testClient.K8sClient.AppsV1().Deployments(managerNamespace).Get(
+			context.Background(), names.MANAGER_DEPLOYMENT, metav1.GetOptions{})
+		g.Expect(err).ToNot(HaveOccurred())
+		g.Expect(deployment.Status.ObservedGeneration).To(BeNumerically(">=", generation))
+		replicas := ptr.Deref(deployment.Spec.Replicas, 1)
+		g.Expect(deployment.Status.UpdatedReplicas).To(Equal(replicas))
+		g.Expect(deployment.Status.Replicas).To(Equal(replicas))
+		g.Expect(deployment.Status.AvailableReplicas).To(Equal(replicas))
+	}).WithTimeout(deploymentAvailableTimeout).WithPolling(deploymentUpdateInterval).Should(Succeed(),
+		"manager Deployment should finish rolling out the collision configuration")
 }
 
 func optInNamespaceForPods(namespace string) {

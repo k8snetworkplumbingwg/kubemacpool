@@ -23,7 +23,6 @@ import (
 	"github.com/pkg/errors"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/apimachinery/pkg/util/sets"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -56,9 +55,7 @@ func excludePodUID(pods []*corev1.Pod, excludeUID types.UID) []*corev1.Pod {
 	return filtered
 }
 
-func filterCollisionCandidatePods(pods []*corev1.Pod, reconciledNamespace string, poolManager PoolManagerInterface, logger logr.Logger) []*corev1.Pod {
-	managedNamespaces := sets.New[string](reconciledNamespace)
-
+func filterCollisionCandidatePods(pods []*corev1.Pod, logger logr.Logger) []*corev1.Pod {
 	var filtered []*corev1.Pod
 	for _, p := range pods {
 		if IsKubevirtOwned(p) {
@@ -66,27 +63,6 @@ func filterCollisionCandidatePods(pods []*corev1.Pod, reconciledNamespace string
 			continue
 		}
 
-		if managedNamespaces.Has(p.Namespace) {
-			filtered = append(filtered, p)
-			continue
-		}
-
-		managed, err := poolManager.IsPodManaged(p.Namespace)
-		if err != nil {
-			logger.Error(err, "Failed to check if pod namespace is managed, including in collisions",
-				"namespace", p.Namespace, "pod", p.Name)
-			filtered = append(filtered, p)
-			managedNamespaces.Insert(p.Namespace)
-			continue
-		}
-
-		if !managed {
-			logger.V(1).Info("Filtering out pod from unmanaged namespace",
-				"namespace", p.Namespace, "pod", p.Name)
-			continue
-		}
-
-		managedNamespaces.Insert(p.Namespace)
 		filtered = append(filtered, p)
 	}
 

@@ -52,6 +52,11 @@ type PodReconciler struct {
 
 // SetupPodControllerWithManager sets up the Pod collision controller with the Manager.
 func SetupPodControllerWithManager(mgr manager.Manager, poolManager *pool_manager.PoolManager) error {
+	if !poolManager.IsPodCollisionDetectionEnabled() {
+		podLog.Info("Pod MAC collision detection is disabled")
+		return nil
+	}
+
 	r := &PodReconciler{
 		Client:      mgr.GetClient(),
 		poolManager: poolManager,
@@ -88,7 +93,7 @@ func SetupPodControllerWithManager(mgr manager.Manager, poolManager *pool_manage
 		return fmt.Errorf("failed to watch Pods: %w", err)
 	}
 
-	if r.poolManager.IsKubevirtEnabled() {
+	if r.poolManager.IsKubevirtEnabled() && r.poolManager.IsVMICollisionDetectionEnabled() {
 		err = c.Watch(
 			source.Kind(
 				mgr.GetCache(),
@@ -131,6 +136,10 @@ func (r *PodReconciler) mapVMIToPods(ctx context.Context, vmi *kubevirtv1.Virtua
 
 // Reconcile handles Pod reconciliation for collision detection.
 func (r *PodReconciler) Reconcile(ctx context.Context, req reconcile.Request) (reconcile.Result, error) {
+	if !r.poolManager.IsPodCollisionDetectionEnabled() {
+		return reconcile.Result{}, nil
+	}
+
 	reconcileRequestId := rand.Intn(100000)
 	logger := podLog.WithName("Reconcile").WithValues("RequestId", reconcileRequestId, "pod-collision-detect", req.NamespacedName)
 	logger.V(1).Info("Reconciling Pod for collision detection")
@@ -149,16 +158,6 @@ func (r *PodReconciler) Reconcile(ctx context.Context, req reconcile.Request) (r
 
 	if IsKubevirtOwned(pod) {
 		logger.V(1).Info("Pod is virt-launcher, skipping (tracked via VMI controller)")
-		return reconcile.Result{}, nil
-	}
-
-	isManaged, err := r.poolManager.IsPodManaged(pod.Namespace)
-	if err != nil {
-		logger.Error(err, "Failed to check if namespace is managed")
-		return reconcile.Result{}, errors.Wrapf(err, "failed to check if namespace %s is managed", pod.Namespace)
-	}
-	if !isManaged {
-		logger.V(1).Info("Pod namespace not managed by kubemacpool, skipping")
 		return reconcile.Result{}, nil
 	}
 
@@ -191,12 +190,12 @@ func (r *PodReconciler) checkMACCollisions(ctx context.Context, pod *corev1.Pod,
 		if err != nil {
 			return errors.Wrapf(err, "failed to find Pods with MAC %s", mac)
 		}
-		collidingPods = r.filterPodsForCollision(collidingPods, pod.Namespace, logger)
+		collidingPods = filterCollisionCandidatePods(collidingPods, logger)
 		for _, p := range collidingPods {
 			refs = append(refs, podObjectRef(p.Namespace, p.Name))
 		}
 
-		if r.poolManager.IsKubevirtEnabled() {
+		if r.poolManager.IsKubevirtEnabled() && r.poolManager.IsVMICollisionDetectionEnabled() {
 			collidingVMIs, err := r.filterVMIsWithMAC(ctx, mac, logger)
 			if err != nil {
 				return errors.Wrapf(err, "failed to find VMIs with MAC %s", mac)
@@ -234,16 +233,12 @@ func (r *PodReconciler) findRunningPodsWithMAC(ctx context.Context, normalizedMA
 	return excludePodUID(runningPods, excludeUID), nil
 }
 
-func (r *PodReconciler) filterPodsForCollision(pods []*corev1.Pod, reconciledNamespace string, logger logr.Logger) []*corev1.Pod {
-	return filterCollisionCandidatePods(pods, reconciledNamespace, r.poolManager, logger)
-}
-
 func (r *PodReconciler) filterVMIsWithMAC(ctx context.Context, normalizedMAC string, logger logr.Logger) ([]*kubevirtv1.VirtualMachineInstance, error) {
 	runningVMIs, err := listRunningVMIsByMAC(ctx, r.Client, normalizedMAC)
 	if err != nil {
 		return nil, err
 	}
-	return filterManagedVMIs(runningVMIs, nil, r.poolManager, logger), nil
+	return runningVMIs, nil
 }
 
 func (r *PodReconciler) emitCollisionEvents(pod *corev1.Pod, mac string, collidingPods []*corev1.Pod, colliderRefs []pool_manager.ObjectReference) {

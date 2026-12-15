@@ -412,42 +412,6 @@ webhooks:
     service:
       name: kubemacpool-service
       namespace: kubemacpool-system
-      path: /mutate-pods
-  failurePolicy: Fail
-  name: mutatepods.kubemacpool.io
-  namespaceSelector:
-    matchExpressions:
-    - key: runlevel
-      operator: NotIn
-      values:
-      - "0"
-      - "1"
-    - key: openshift.io/run-level
-      operator: NotIn
-      values:
-      - "0"
-      - "1"
-    - key: mutatepods.kubemacpool.io
-      operator: In
-      values:
-      - allocate
-  rules:
-  - apiGroups:
-    - ""
-    apiVersions:
-    - v1
-    operations:
-    - CREATE
-    resources:
-    - pods
-  sideEffects: NoneOnDryRun
-- admissionReviewVersions:
-  - v1
-  - v1beta1
-  clientConfig:
-    service:
-      name: kubemacpool-service
-      namespace: kubemacpool-system
       path: /mutate-virtualmachines
   failurePolicy: Fail
   name: mutatevirtualmachines.kubemacpool.io

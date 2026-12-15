@@ -224,17 +224,7 @@ func (p *PoolManager) getManagedNamespaces(webhookName string) (map[string]struc
 }
 
 func (p *PoolManager) InitMaps() error {
-	err := p.initPodMap()
-	if err != nil {
-		return err
-	}
-
-	err = p.initVirtualMachineMap()
-	if err != nil {
-		return err
-	}
-
-	return nil
+	return p.initVirtualMachineMap()
 }
 
 func checkRange(startMac, endMac net.HardwareAddr) error {

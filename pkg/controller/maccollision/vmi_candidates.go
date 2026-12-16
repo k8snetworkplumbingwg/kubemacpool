@@ -19,7 +19,6 @@ package maccollision
 import (
 	"context"
 
-	"github.com/go-logr/logr"
 	"github.com/pkg/errors"
 	"k8s.io/apimachinery/pkg/types"
 	kubevirtv1 "kubevirt.io/api/core/v1"
@@ -71,38 +70,4 @@ func listRunningVMIsByMACWithExcludeUID(ctx context.Context, k8sClient client.Cl
 	}
 
 	return filtered, nil
-}
-
-func filterManagedVMIs(candidates []*kubevirtv1.VirtualMachineInstance, knownManagedNamespaces map[string]struct{}, poolManager PoolManagerInterface, logger logr.Logger) []*kubevirtv1.VirtualMachineInstance {
-	if knownManagedNamespaces == nil {
-		knownManagedNamespaces = map[string]struct{}{}
-	}
-
-	var filtered []*kubevirtv1.VirtualMachineInstance
-	for _, candidate := range candidates {
-		if _, ok := knownManagedNamespaces[candidate.Namespace]; ok {
-			filtered = append(filtered, candidate)
-			continue
-		}
-
-		isManaged, err := poolManager.IsVirtualMachineManaged(candidate.Namespace)
-		if err != nil {
-			logger.Error(err, "Failed to check if VMI namespace is managed, including in collisions",
-				"namespace", candidate.Namespace, "vmi", candidate.Name)
-			filtered = append(filtered, candidate)
-			knownManagedNamespaces[candidate.Namespace] = struct{}{}
-			continue
-		}
-
-		if !isManaged {
-			logger.V(1).Info("Filtering out VMI from unmanaged namespace",
-				"namespace", candidate.Namespace, "vmi", candidate.Name)
-			continue
-		}
-
-		knownManagedNamespaces[candidate.Namespace] = struct{}{}
-		filtered = append(filtered, candidate)
-	}
-
-	return filtered
 }

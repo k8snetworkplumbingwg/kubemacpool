@@ -254,7 +254,7 @@ spec:
   template:
     metadata:
       annotations:
-        description: KubeMacPool manages MAC allocation to Pods and VMs
+        description: KubeMacPool manages MAC allocation to VMs
       labels:
         app: kubemacpool
         control-plane: mac-controller-manager
@@ -276,6 +276,8 @@ spec:
       - args:
         - --v=production
         - --wait-time=300
+        - --pod-collision-detection=disable
+        - --vmi-collision-detection=enable
         command:
         - /manager
         env:
@@ -404,42 +406,6 @@ kind: MutatingWebhookConfiguration
 metadata:
   name: kubemacpool-mutator
 webhooks:
-- admissionReviewVersions:
-  - v1
-  - v1beta1
-  clientConfig:
-    service:
-      name: kubemacpool-service
-      namespace: kubemacpool-system
-      path: /mutate-pods
-  failurePolicy: Fail
-  name: mutatepods.kubemacpool.io
-  namespaceSelector:
-    matchExpressions:
-    - key: runlevel
-      operator: NotIn
-      values:
-      - "0"
-      - "1"
-    - key: openshift.io/run-level
-      operator: NotIn
-      values:
-      - "0"
-      - "1"
-    - key: mutatepods.kubemacpool.io
-      operator: In
-      values:
-      - allocate
-  rules:
-  - apiGroups:
-    - ""
-    apiVersions:
-    - v1
-    operations:
-    - CREATE
-    resources:
-    - pods
-  sideEffects: NoneOnDryRun
 - admissionReviewVersions:
   - v1
   - v1beta1

@@ -25,7 +25,6 @@ import (
 
 	"github.com/go-logr/logr"
 	"github.com/pkg/errors"
-	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -462,27 +461,6 @@ func (p *PoolManager) forEachManagedVmInterfaceInClusterRunFunction(vmInterfaces
 
 func (p *PoolManager) IsKubevirtEnabled() bool {
 	return p.isKubevirt
-}
-
-func (p *PoolManager) isRelatedToKubevirt(pod *corev1.Pod) bool {
-	if pod.ObjectMeta.OwnerReferences == nil {
-		return false
-	}
-
-	for _, ref := range pod.OwnerReferences {
-		if ref.Kind == kubevirt.VirtualMachineInstanceGroupVersionKind.Kind {
-			vm := &kubevirt.VirtualMachine{}
-			err := p.kubeClient.Get(context.TODO(), client.ObjectKey{Namespace: pod.Namespace, Name: ref.Name}, vm)
-			if err != nil && apierrors.IsNotFound(err) {
-				log.V(1).Info("this pod is an ephemeral vmi object allocating mac as a regular pod")
-				return false
-			}
-
-			return true
-		}
-	}
-
-	return false
 }
 
 // Revert allocation if one of the requested mac addresses fails to be allocated

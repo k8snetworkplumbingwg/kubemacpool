@@ -47,8 +47,8 @@ var log = logf.Log.WithName("MACCollision Controller")
 // PoolManagerInterface defines the methods required by collision reconcilers.
 type PoolManagerInterface interface {
 	IsKubevirtEnabled() bool
-	IsVirtualMachineManaged(namespace string) (bool, error)
-	IsPodManaged(namespace string) (bool, error)
+	IsPodCollisionDetectionEnabled() bool
+	IsVMICollisionDetectionEnabled() bool
 	UpdateCollisionsMap(objectRef pool_manager.ObjectReference, collisions map[string][]pool_manager.ObjectReference)
 }
 
@@ -61,6 +61,11 @@ type VMIReconciler struct {
 
 // SetupWithManager sets up the controller with the Manager.
 func SetupWithManager(mgr manager.Manager, poolManager *pool_manager.PoolManager) error {
+	if !poolManager.IsVMICollisionDetectionEnabled() {
+		log.Info("VMI MAC collision detection is disabled")
+		return nil
+	}
+
 	// Create the reconciler
 	r := &VMIReconciler{
 		Client:      mgr.GetClient(),
@@ -99,16 +104,18 @@ func SetupWithManager(mgr manager.Manager, poolManager *pool_manager.PoolManager
 		return fmt.Errorf("failed to watch VMIs: %w", err)
 	}
 
-	err = c.Watch(
-		source.Kind(
-			mgr.GetCache(),
-			&corev1.Pod{},
-			handler.TypedEnqueueRequestsFromMapFunc(r.mapPodToVMIs),
-			podCollisionRelevantChanges(),
-		),
-	)
-	if err != nil {
-		return fmt.Errorf("failed to watch Pods for VMI cross-type collisions: %w", err)
+	if r.poolManager.IsPodCollisionDetectionEnabled() {
+		err = c.Watch(
+			source.Kind(
+				mgr.GetCache(),
+				&corev1.Pod{},
+				handler.TypedEnqueueRequestsFromMapFunc(r.mapPodToVMIs),
+				podCollisionRelevantChanges(),
+			),
+		)
+		if err != nil {
+			return fmt.Errorf("failed to watch Pods for VMI cross-type collisions: %w", err)
+		}
 	}
 
 	log.Info("Successfully registered MAC collision VMI controller")
@@ -140,6 +147,10 @@ func (r *VMIReconciler) mapPodToVMIs(ctx context.Context, pod *corev1.Pod) []rec
 
 // Reconcile handles VMI reconciliation for collision detection
 func (r *VMIReconciler) Reconcile(ctx context.Context, req reconcile.Request) (reconcile.Result, error) {
+	if !r.poolManager.IsVMICollisionDetectionEnabled() {
+		return reconcile.Result{}, nil
+	}
+
 	reconcileRequestId := rand.Intn(100000)
 	logger := log.WithName("Reconcile").WithValues("RequestId", reconcileRequestId, "vmi-collision-detect", req.NamespacedName)
 	logger.V(1).Info("Reconciling VMI for collision detection")
@@ -155,17 +166,6 @@ func (r *VMIReconciler) Reconcile(ctx context.Context, req reconcile.Request) (r
 		}
 		logger.Error(err, "Failed to get VMI")
 		return reconcile.Result{}, errors.Wrapf(err, "failed to get VMI %s", req.NamespacedName)
-	}
-
-	// Check if namespace is managed by kubemacpool
-	isManaged, err := r.poolManager.IsVirtualMachineManaged(vmi.Namespace)
-	if err != nil {
-		logger.Error(err, "Failed to check if namespace is managed")
-		return reconcile.Result{}, errors.Wrapf(err, "failed to check if namespace %s is managed", vmi.Namespace)
-	}
-	if !isManaged {
-		logger.V(1).Info("VMI namespace not managed by kubemacpool, skipping")
-		return reconcile.Result{}, nil
 	}
 
 	if err = r.checkMACCollisions(ctx, vmi, logger); err != nil {
@@ -202,7 +202,6 @@ func (r *VMIReconciler) checkMACCollisions(ctx context.Context, vmi *kubevirtv1.
 			return errors.Wrapf(err, "failed to find VMIs with MAC %s", mac)
 		}
 		collidingVMIs = r.filterOutDecentralizedMigrations(vmi, collidingVMIs, logger)
-		collidingVMIs = r.filterOutUnmanagedNamespaces(collidingVMIs, vmi.Namespace, logger)
 		for _, v := range collidingVMIs {
 			refs = append(refs, vmiObjectRef(v.Namespace, v.Name))
 		}
@@ -251,31 +250,15 @@ func (r *VMIReconciler) filterVMIsWithMAC(ctx context.Context, normalizedMAC str
 	return listRunningVMIsByMACWithExcludeUID(ctx, r.Client, normalizedMAC, excludeUID)
 }
 
-// filterOutUnmanagedNamespaces filters out VMIs from unmanaged namespaces, returning only collisions in managed namespaces
-// reconciledNamespace is the namespace of the VMI being reconciled, which is known to be managed
-func (r *VMIReconciler) filterOutUnmanagedNamespaces(collisionCandidates []*kubevirtv1.VirtualMachineInstance, reconciledNamespace string, logger logr.Logger) []*kubevirtv1.VirtualMachineInstance {
-	managedNamespaces := map[string]struct{}{
-		reconciledNamespace: {},
-	}
-
-	managedCollisions := filterManagedVMIs(collisionCandidates, managedNamespaces, r.poolManager, logger)
-
-	if len(managedCollisions) < len(collisionCandidates) {
-		logger.Info("Filtered out VMIs from unmanaged namespaces",
-			"originalCount", len(collisionCandidates),
-			"managedCollisions", len(managedCollisions),
-			"filteredOut", len(collisionCandidates)-len(managedCollisions))
-	}
-
-	return managedCollisions
-}
-
 func (r *VMIReconciler) findRunningPodsWithMAC(ctx context.Context, normalizedMAC string, logger logr.Logger) ([]*corev1.Pod, error) {
+	if !r.poolManager.IsPodCollisionDetectionEnabled() {
+		return nil, nil
+	}
 	runningPods, err := listRunningPodsWithMAC(ctx, r.Client, normalizedMAC)
 	if err != nil {
 		return nil, err
 	}
-	return filterCollisionCandidatePods(runningPods, "", r.poolManager, logger), nil
+	return filterCollisionCandidatePods(runningPods, logger), nil
 }
 
 // removeVMIFromAllCollisions removes a VMI from all collision tracking

@@ -57,6 +57,7 @@ var log = logf.Log.WithName("PoolManager")
 var now = func() time.Time { return time.Now() }
 
 type PoolManager struct {
+	collisionDetection     CollisionDetectionConfig
 	cachedKubeClient       client.Client
 	kubeClient             client.Client
 	rangeStart             net.HardwareAddr // fist mac in range
@@ -64,7 +65,6 @@ type PoolManager struct {
 	currentMac             net.HardwareAddr // last given mac
 	managerNamespace       string
 	macPoolMap             macMap                       // allocated mac map and macEntry
-	podToMacPoolMap        map[string]map[string]string // map allocated mac address by networkname and namespace/podname: {"namespace/podname: {"network name": "mac address"}}
 	collidingObjectsPerMAC map[string][]ObjectReference // track objects with colliding MACs: {"mac": [ObjectReference]}
 	collisionGauge         CollisionGauge               // gauge for tracking MAC collisions
 	poolMutex              sync.Mutex                   // mutex for allocation an release
@@ -87,7 +87,7 @@ var ErrFull = errors.New("the range is full")
 
 type macEntry struct {
 	instanceName         string
-	macInstanceKey       string // for vms, it holds the interface Name, for pods, it holds the network Name
+	macInstanceKey       string // interface name
 	transactionTimestamp *time.Time
 }
 
@@ -110,6 +110,23 @@ func WithTLSConfig(tlsConfig kmptls.Config) poolManagerOption {
 	}
 }
 
+type CollisionDetectionConfig struct {
+	PodsEnabled bool
+	VMIsEnabled bool
+}
+
+func WithCollisionDetection(config CollisionDetectionConfig) poolManagerOption {
+	return func(p *PoolManager) { p.collisionDetection = config }
+}
+
+func (p *PoolManager) IsPodCollisionDetectionEnabled() bool {
+	return p.collisionDetection.PodsEnabled
+}
+
+func (p *PoolManager) IsVMICollisionDetectionEnabled() bool {
+	return p.collisionDetection.VMIsEnabled
+}
+
 func NewPoolManager(
 	kubeClient client.Client,
 	cachedKubeClient client.Client,
@@ -124,16 +141,16 @@ func NewPoolManager(
 ) {
 	// Create PoolManager struct with empty ranges initially
 	poolManger := &PoolManager{
-		cachedKubeClient: cachedKubeClient,
-		kubeClient:       kubeClient,
-		isKubevirt:       kubevirtExist,
-		managerNamespace: managerNamespace,
-		podToMacPoolMap:  map[string]map[string]string{},
-		macPoolMap:       macMap{},
-		poolMutex:        sync.Mutex{},
-		rangeMutex:       sync.RWMutex{},
-		waitTime:         waitTime,
-		collisionGauge:   NewCollisionGauge(),
+		collisionDetection: CollisionDetectionConfig{VMIsEnabled: true},
+		cachedKubeClient:   cachedKubeClient,
+		kubeClient:         kubeClient,
+		isKubevirt:         kubevirtExist,
+		managerNamespace:   managerNamespace,
+		macPoolMap:         macMap{},
+		poolMutex:          sync.Mutex{},
+		rangeMutex:         sync.RWMutex{},
+		waitTime:           waitTime,
+		collisionGauge:     NewCollisionGauge(),
 	}
 
 	for _, opt := range opts {
@@ -224,17 +241,7 @@ func (p *PoolManager) getManagedNamespaces(webhookName string) (map[string]struc
 }
 
 func (p *PoolManager) InitMaps() error {
-	err := p.initPodMap()
-	if err != nil {
-		return err
-	}
-
-	err = p.initVirtualMachineMap()
-	if err != nil {
-		return err
-	}
-
-	return nil
+	return p.initVirtualMachineMap()
 }
 
 func checkRange(startMac, endMac net.HardwareAddr) error {

@@ -1,5 +1,11 @@
 # Kubernetes MAC pool address allocation
 
+**Note:** This is a historical design proposal. The Pod allocation and
+allocation-pool tracking described below no longer apply. KubeMacPool allocates
+MAC addresses only to VirtualMachines.
+Post-creation collision detection and alerts remain available for Pods and
+VirtualMachineInstances, with KubeVirt launcher Pods excluded.
+
 ## Motivation
 
 As of date, there is no way to ensure MAC address collisions do not occur within a Kubernetes cluster. Many CNI plugins allocate MAC addresses randomly, with no assurance of collision prevention.

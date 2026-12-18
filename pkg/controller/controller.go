@@ -19,6 +19,7 @@ package controller
 import (
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 
+	"github.com/k8snetworkplumbingwg/kubemacpool/pkg/controller/maccollision"
 	"github.com/k8snetworkplumbingwg/kubemacpool/pkg/pool-manager"
 )
 
@@ -26,11 +27,16 @@ import (
 var AddToManagerFuncs []func(manager.Manager, *pool_manager.PoolManager) error
 
 // AddToManager adds all Controllers to the Manager
-func AddToManager(m manager.Manager, poolManager *pool_manager.PoolManager) error {
+func AddToManager(
+	m manager.Manager, poolManager *pool_manager.PoolManager, collisionDetection maccollision.CollisionDetectionConfig,
+) error {
 	for _, f := range AddToManagerFuncs {
 		if err := f(m, poolManager); err != nil {
 			return err
 		}
 	}
-	return nil
+	if err := addPodCollisionController(m, poolManager, collisionDetection); err != nil {
+		return err
+	}
+	return addVMICollisionController(m, poolManager, collisionDetection)
 }

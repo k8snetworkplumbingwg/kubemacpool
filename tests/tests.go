@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"reflect"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -193,6 +194,11 @@ func initKubemacpoolParams() error {
 		return fmt.Errorf("should succeed resetting the kubemacpool pods: %w", err)
 	}
 
+	waitForWebhookServiceEndpoints()
+	return nil
+}
+
+func waitForWebhookServiceEndpoints() {
 	By("Waiting for webhook service endpoints to be ready")
 	Eventually(func(g Gomega) []discoveryv1.Endpoint {
 		endpointSlices, err := testClient.K8sClient.DiscoveryV1().EndpointSlices(managerNamespace).List(
@@ -211,8 +217,6 @@ func initKubemacpoolParams() error {
 			return e.Conditions.Ready != nil && *e.Conditions.Ready
 		})),
 		"at least one endpoint should be ready")
-
-	return nil
 }
 
 func enableKubeVirtFeatureGate(featureGate string) error {
@@ -583,8 +587,58 @@ func setVMWebhookOptMode(optMode string) error {
 	return setWebhookOptMode(vmNamespaceOptInLabel, optMode)
 }
 
-func setPodWebhookOptMode(optMode string) error {
-	return setWebhookOptMode(podNamespaceOptInLabel, optMode)
+func enableCollisionDetection(flagName string) {
+	setCollisionDetection(flagName, true)
+}
+
+func disableCollisionDetection(flagName string) {
+	setCollisionDetection(flagName, false)
+}
+
+func setCollisionDetection(flagName string, enabled bool) {
+	By(fmt.Sprintf("Setting collision detection enabled=%t using %s in the manager Deployment", enabled, flagName))
+	var generation int64
+	Eventually(func(g Gomega) error {
+		deployment, err := testClient.K8sClient.AppsV1().Deployments(managerNamespace).Get(
+			context.Background(), names.MANAGER_DEPLOYMENT, metav1.GetOptions{})
+		g.Expect(err).ToNot(HaveOccurred(), "should get the manager Deployment")
+		for i := range deployment.Spec.Template.Spec.Containers {
+			container := &deployment.Spec.Template.Spec.Containers[i]
+			if container.Name != deploymentContainerName {
+				continue
+			}
+			disableFlag := "--" + flagName
+			var args []string
+			for _, arg := range container.Args {
+				if arg != disableFlag && !strings.HasPrefix(arg, disableFlag+"=") {
+					args = append(args, arg)
+				}
+			}
+			if !enabled {
+				args = append(args, disableFlag)
+			}
+			container.Args = args
+			updated, err := testClient.K8sClient.AppsV1().Deployments(managerNamespace).Update(
+				context.Background(), deployment, metav1.UpdateOptions{})
+			g.Expect(err).ToNot(HaveOccurred(), "should update the manager Deployment")
+			generation = updated.Generation
+			return nil
+		}
+		return fmt.Errorf("manager container not found in Deployment %s", deployment.Name)
+	}).WithTimeout(deploymentUpdateTimeout).WithPolling(deploymentUpdateInterval).Should(Succeed(),
+		"should set collision detection enabled=%t using %s", enabled, flagName)
+	Eventually(func(g Gomega) {
+		deployment, err := testClient.K8sClient.AppsV1().Deployments(managerNamespace).Get(
+			context.Background(), names.MANAGER_DEPLOYMENT, metav1.GetOptions{})
+		g.Expect(err).ToNot(HaveOccurred())
+		g.Expect(deployment.Status.ObservedGeneration).To(BeNumerically(">=", generation))
+		replicas := ptr.Deref(deployment.Spec.Replicas, 1)
+		g.Expect(deployment.Status.UpdatedReplicas).To(Equal(replicas))
+		g.Expect(deployment.Status.Replicas).To(Equal(replicas))
+		g.Expect(deployment.Status.AvailableReplicas).To(Equal(replicas))
+	}).WithTimeout(deploymentAvailableTimeout).WithPolling(deploymentUpdateInterval).Should(Succeed(),
+		"manager Deployment should finish rolling out the collision configuration")
+	waitForWebhookServiceEndpoints()
 }
 
 func optInNamespaceForPods(namespace string) {

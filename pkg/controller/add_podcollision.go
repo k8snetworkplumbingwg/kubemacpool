@@ -17,16 +17,20 @@ limitations under the License.
 package controller
 
 import (
+	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 
 	"github.com/k8snetworkplumbingwg/kubemacpool/pkg/controller/maccollision"
 	pool_manager "github.com/k8snetworkplumbingwg/kubemacpool/pkg/pool-manager"
 )
 
-func init() {
-	AddToManagerFuncs = append(AddToManagerFuncs, addPodCollisionController)
-}
+func addPodCollisionController(
+	mgr manager.Manager, poolManager *pool_manager.PoolManager, config maccollision.CollisionDetectionConfig,
+) error {
+	if !config.PodsEnabled {
+		logf.Log.Info("Pod MAC collision detection is disabled")
+		return nil
+	}
 
-func addPodCollisionController(mgr manager.Manager, poolManager *pool_manager.PoolManager) error {
-	return maccollision.SetupPodControllerWithManager(mgr, poolManager)
+	return maccollision.SetupPodControllerWithManager(mgr, poolManager, config)
 }

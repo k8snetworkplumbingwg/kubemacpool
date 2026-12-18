@@ -25,27 +25,8 @@ type collisionMapUpdate struct {
 }
 
 type MockPoolManager struct {
-	isVirtualMachineManagedCalls []string
-	isPodManagedCalls            []string
-	managedNamespaces            map[string]bool
-	kubevirtEnabled              bool
-	collisionMapUpdates          []collisionMapUpdate
-}
-
-func (m *MockPoolManager) IsVirtualMachineManaged(namespace string) (bool, error) {
-	m.isVirtualMachineManagedCalls = append(m.isVirtualMachineManagedCalls, namespace)
-	if m.managedNamespaces == nil {
-		return true, nil
-	}
-	return m.managedNamespaces[namespace], nil
-}
-
-func (m *MockPoolManager) IsPodManaged(namespace string) (bool, error) {
-	m.isPodManagedCalls = append(m.isPodManagedCalls, namespace)
-	if m.managedNamespaces == nil {
-		return true, nil
-	}
-	return m.managedNamespaces[namespace], nil
+	kubevirtEnabled     bool
+	collisionMapUpdates []collisionMapUpdate
 }
 
 func (m *MockPoolManager) IsKubevirtEnabled() bool {
@@ -241,24 +222,29 @@ func newVMI(namespace, name string, opts ...vmiOption) *kubevirtv1.VirtualMachin
 	return vmi
 }
 
-func setupReconciler(mockPoolManager *MockPoolManager, objects ...client.Object) (*VMIReconciler, *MockEventRecorder, client.Client) {
+func setupReconciler(
+	mockPoolManager *MockPoolManager, config CollisionDetectionConfig, objects ...client.Object,
+) (*VMIReconciler, *MockEventRecorder, client.Client) {
 	scheme := runtime.NewScheme()
 	_ = kubevirtv1.AddToScheme(scheme)
 	_ = corev1.AddToScheme(scheme)
 
-	fakeClient := fake.NewClientBuilder().
+	builder := fake.NewClientBuilder().
 		WithScheme(scheme).
 		WithObjects(objects...).
-		WithIndex(&kubevirtv1.VirtualMachineInstance{}, MacAddressIndexName, IndexVMIByMAC).
-		WithIndex(&corev1.Pod{}, PodMacAddressIndexName, IndexPodByMAC).
-		Build()
+		WithIndex(&kubevirtv1.VirtualMachineInstance{}, MacAddressIndexName, IndexVMIByMAC)
+	if config.PodsEnabled {
+		builder = builder.WithIndex(&corev1.Pod{}, PodMacAddressIndexName, IndexPodByMAC)
+	}
+	fakeClient := builder.Build()
 
 	mockRecorder := &MockEventRecorder{Events: []MockEvent{}}
 
 	reconciler := &VMIReconciler{
-		Client:      fakeClient,
-		poolManager: mockPoolManager,
-		recorder:    mockRecorder,
+		Client:             fakeClient,
+		poolManager:        mockPoolManager,
+		collisionDetection: config,
+		recorder:           mockRecorder,
 	}
 
 	return reconciler, mockRecorder, fakeClient
@@ -273,24 +259,23 @@ var _ = Describe("VMI Collision Controller", func() {
 	)
 
 	var (
-		mockPoolManager *MockPoolManager
-		mockRecorder    *MockEventRecorder
-		reconciler      *VMIReconciler
-		ctx             context.Context
+		mockPoolManager    *MockPoolManager
+		mockRecorder       *MockEventRecorder
+		reconciler         *VMIReconciler
+		ctx                context.Context
+		collisionDetection CollisionDetectionConfig
 	)
 
 	BeforeEach(func() {
-		mockPoolManager = &MockPoolManager{
-			isVirtualMachineManagedCalls: []string{},
-			managedNamespaces:            nil,
-		}
+		mockPoolManager = &MockPoolManager{}
+		collisionDetection = CollisionDetectionConfig{PodsEnabled: true, VMIsEnabled: true}
 		ctx = context.Background()
 	})
 
 	Describe("Reconcile", func() {
 		Context("when VMI is not found", func() {
 			It("should clean up collision tracking", func() {
-				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager)
+				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, collisionDetection)
 
 				req := reconcile.Request{
 					NamespacedName: types.NamespacedName{
@@ -307,37 +292,12 @@ var _ = Describe("VMI Collision Controller", func() {
 			})
 		})
 
-		Context("when VMI is in non-managed namespace", func() {
-			It("should skip collision detection without cleanup", func() {
-				vmi := newVMI(testNamespace, testVMIName,
-					withPhase(kubevirtv1.Running),
-					withMACs(testMAC1))
-				mockPoolManager.managedNamespaces = map[string]bool{testNamespace: false}
-				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, vmi)
-
-				req := reconcile.Request{
-					NamespacedName: types.NamespacedName{
-						Namespace: testNamespace,
-						Name:      testVMIName,
-					},
-				}
-
-				result, err := reconciler.Reconcile(ctx, req)
-
-				Expect(err).ToNot(HaveOccurred())
-				Expect(result).To(Equal(reconcile.Result{}))
-
-				Expect(mockPoolManager.isVirtualMachineManagedCalls).To(ContainElement(testNamespace))
-				Expect(mockRecorder.Events).To(BeEmpty())
-			})
-		})
-
 		Context("when VMI is not running", func() {
 			It("should clean up collision tracking for Pending phase", func() {
 				vmi := newVMI(testNamespace, testVMIName,
 					withPhase(kubevirtv1.Pending),
 					withMACs(testMAC1))
-				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, vmi)
+				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, collisionDetection, vmi)
 
 				req := reconcile.Request{
 					NamespacedName: types.NamespacedName{
@@ -357,7 +317,7 @@ var _ = Describe("VMI Collision Controller", func() {
 				vmi := newVMI(testNamespace, testVMIName,
 					withPhase(kubevirtv1.Succeeded),
 					withMACs(testMAC1))
-				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, vmi)
+				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, collisionDetection, vmi)
 
 				req := reconcile.Request{
 					NamespacedName: types.NamespacedName{
@@ -378,7 +338,7 @@ var _ = Describe("VMI Collision Controller", func() {
 			It("should not report any collisions", func() {
 				vmi := newVMI(testNamespace, testVMIName,
 					withPhase(kubevirtv1.Running))
-				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, vmi)
+				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, collisionDetection, vmi)
 
 				req := reconcile.Request{
 					NamespacedName: types.NamespacedName{
@@ -400,7 +360,7 @@ var _ = Describe("VMI Collision Controller", func() {
 				vmi := newVMI(testNamespace, testVMIName,
 					withPhase(kubevirtv1.Running),
 					withMACs(testMAC1))
-				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, vmi)
+				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, collisionDetection, vmi)
 
 				req := reconcile.Request{
 					NamespacedName: types.NamespacedName{
@@ -425,7 +385,7 @@ var _ = Describe("VMI Collision Controller", func() {
 				vmi2 := newVMI(testNamespace, "vmi2",
 					withPhase(kubevirtv1.Running),
 					withMACs(testMAC1))
-				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, vmi1, vmi2)
+				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, collisionDetection, vmi1, vmi2)
 
 				req := reconcile.Request{
 					NamespacedName: types.NamespacedName{
@@ -472,7 +432,7 @@ var _ = Describe("VMI Collision Controller", func() {
 				vmi2 := newVMI("ns2", "vmi2",
 					withPhase(kubevirtv1.Running),
 					withMACs(testMAC1))
-				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, vmi1, vmi2)
+				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, collisionDetection, vmi1, vmi2)
 
 				req := reconcile.Request{
 					NamespacedName: types.NamespacedName{
@@ -522,7 +482,7 @@ var _ = Describe("VMI Collision Controller", func() {
 				vmi3 := newVMI(testNamespace, "vmi3",
 					withPhase(kubevirtv1.Running),
 					withMACs(testMAC1))
-				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, vmi1, vmi2, vmi3)
+				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, collisionDetection, vmi1, vmi2, vmi3)
 
 				req := reconcile.Request{
 					NamespacedName: types.NamespacedName{
@@ -570,7 +530,7 @@ var _ = Describe("VMI Collision Controller", func() {
 				vmi2 := newVMI(testNamespace, "vmi2",
 					withPhase(kubevirtv1.Running),
 					withMACs(testMAC1))
-				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, vmi1, vmi2)
+				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, collisionDetection, vmi1, vmi2)
 
 				req := reconcile.Request{
 					NamespacedName: types.NamespacedName{
@@ -613,7 +573,7 @@ var _ = Describe("VMI Collision Controller", func() {
 				vmi2 := newVMI(testNamespace, "vmi2",
 					withPhase(kubevirtv1.Pending),
 					withMACs(testMAC1))
-				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, vmi1, vmi2)
+				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, collisionDetection, vmi1, vmi2)
 
 				req := reconcile.Request{
 					NamespacedName: types.NamespacedName{
@@ -636,7 +596,7 @@ var _ = Describe("VMI Collision Controller", func() {
 				vmi2 := newVMI(testNamespace, "vmi2",
 					withPhase(kubevirtv1.Succeeded),
 					withMACs(testMAC1))
-				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, vmi1, vmi2)
+				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, collisionDetection, vmi1, vmi2)
 
 				req := reconcile.Request{
 					NamespacedName: types.NamespacedName{
@@ -673,7 +633,7 @@ var _ = Describe("VMI Collision Controller", func() {
 
 				DescribeTable("should preserve the exemption across target cleanup", func(reconcileSource bool) {
 					var fakeClient client.Client
-					reconciler, mockRecorder, fakeClient = setupReconciler(mockPoolManager, source, target)
+					reconciler, mockRecorder, fakeClient = setupReconciler(mockPoolManager, collisionDetection, source, target)
 					reconciledVMI := target
 					if reconcileSource {
 						reconciledVMI = source
@@ -710,7 +670,7 @@ var _ = Describe("VMI Collision Controller", func() {
 							withPhase(kubevirtv1.Running),
 							withMACs(testMAC1),
 							withLocalMigrationUID(unrelatedMigrationUID))
-						reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, source, target, unrelated)
+						reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, collisionDetection, source, target, unrelated)
 						reconciledVMI := target
 						if reconcileSource {
 							reconciledVMI = source
@@ -758,7 +718,7 @@ var _ = Describe("VMI Collision Controller", func() {
 					withPhase(kubevirtv1.Running),
 					withMACs(testMAC1),
 					withMigrationUIDs("", migrationUID2))
-				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, vmi1, vmi2)
+				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, collisionDetection, vmi1, vmi2)
 
 				req := reconcile.Request{
 					NamespacedName: types.NamespacedName{
@@ -802,7 +762,7 @@ var _ = Describe("VMI Collision Controller", func() {
 					withPhase(kubevirtv1.Running),
 					withMACs(testMAC1),
 					withMigrationUIDs(migrationUID, ""))
-				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, vmi1, vmi2)
+				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, collisionDetection, vmi1, vmi2)
 
 				req := reconcile.Request{
 					NamespacedName: types.NamespacedName{
@@ -828,7 +788,7 @@ var _ = Describe("VMI Collision Controller", func() {
 					withPhase(kubevirtv1.Running),
 					withMACs(testMAC1),
 					withMigrationUIDs("", migrationUID))
-				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, vmi1, vmi2)
+				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, collisionDetection, vmi1, vmi2)
 
 				req := reconcile.Request{
 					NamespacedName: types.NamespacedName{
@@ -853,7 +813,7 @@ var _ = Describe("VMI Collision Controller", func() {
 					withPhase(kubevirtv1.Running),
 					withMACs(testMAC1),
 					withMigrationUIDs("migration-678", "migration-91011"))
-				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, vmi1, vmi2)
+				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, collisionDetection, vmi1, vmi2)
 
 				req := reconcile.Request{
 					NamespacedName: types.NamespacedName{
@@ -896,7 +856,7 @@ var _ = Describe("VMI Collision Controller", func() {
 				vmi2 := newVMI(testNamespace, "vmi2",
 					withPhase(kubevirtv1.Running),
 					withMACs(testMAC1))
-				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, vmi1, vmi2)
+				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, collisionDetection, vmi1, vmi2)
 
 				req := reconcile.Request{
 					NamespacedName: types.NamespacedName{
@@ -931,8 +891,8 @@ var _ = Describe("VMI Collision Controller", func() {
 			})
 		})
 
-		Context("when filtering unmanaged namespaces", func() {
-			It("should not report collision between managed and unmanaged namespace VMIs", func() {
+		Context("when allocation namespace selection is unavailable", func() {
+			It("should still detect collisions across namespaces", func() {
 				managedNamespace := "managed-ns"
 				unmanagedNamespace := "unmanaged-ns"
 
@@ -943,11 +903,7 @@ var _ = Describe("VMI Collision Controller", func() {
 					withPhase(kubevirtv1.Running),
 					withMACs(testMAC1))
 
-				mockPoolManager.managedNamespaces = map[string]bool{
-					managedNamespace:   true,
-					unmanagedNamespace: false,
-				}
-				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, vmiManaged, vmiUnmanaged)
+				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, collisionDetection, vmiManaged, vmiUnmanaged)
 
 				req := reconcile.Request{
 					NamespacedName: types.NamespacedName{
@@ -961,12 +917,10 @@ var _ = Describe("VMI Collision Controller", func() {
 				Expect(err).ToNot(HaveOccurred())
 				Expect(result).To(Equal(reconcile.Result{}))
 
-				Expect(mockPoolManager.isVirtualMachineManagedCalls).To(ContainElement(managedNamespace))
-				Expect(mockPoolManager.isVirtualMachineManagedCalls).To(ContainElement(unmanagedNamespace))
-				Expect(mockRecorder.Events).To(BeEmpty())
+				Expect(mockRecorder.Events).To(HaveLen(2))
 			})
 
-			It("should filter out multiple unmanaged VMIs but detect managed collisions", func() {
+			It("should include colliders from every namespace", func() {
 				managedNS := "managed-ns"
 				unmanagedNS1 := "unmanaged-ns-1"
 				unmanagedNS2 := "unmanaged-ns-2"
@@ -984,12 +938,8 @@ var _ = Describe("VMI Collision Controller", func() {
 					withPhase(kubevirtv1.Running),
 					withMACs(testMAC1))
 
-				mockPoolManager.managedNamespaces = map[string]bool{
-					managedNS:    true,
-					unmanagedNS1: false,
-					unmanagedNS2: false,
-				}
-				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, vmiManaged1, vmiManaged2, vmiUnmanaged1, vmiUnmanaged2)
+				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, collisionDetection,
+					vmiManaged1, vmiManaged2, vmiUnmanaged1, vmiUnmanaged2)
 
 				req := reconcile.Request{
 					NamespacedName: types.NamespacedName{
@@ -1003,9 +953,10 @@ var _ = Describe("VMI Collision Controller", func() {
 				Expect(err).ToNot(HaveOccurred())
 				Expect(result).To(Equal(reconcile.Result{}))
 
-				Expect(mockRecorder.Events).To(HaveLen(2))
-				expectedMessage := fmt.Sprintf("MAC %s: Collision between vmi/%s/%s, vmi/%s/%s",
-					testMAC1, managedNS, "vmi-managed-1", managedNS, "vmi-managed-2")
+				Expect(mockRecorder.Events).To(HaveLen(4))
+				expectedMessage := fmt.Sprintf(
+					"MAC %s: Collision between vmi/%s/vmi-managed-1, vmi/%s/vmi-managed-2, vmi/%s/vmi-unmanaged-1, vmi/%s/vmi-unmanaged-2",
+					testMAC1, managedNS, managedNS, unmanagedNS1, unmanagedNS2)
 
 				Expect(mockRecorder.Events).To(ContainElement(MockEvent{
 					ObjectNamespace: managedNS,
@@ -1032,7 +983,7 @@ var _ = Describe("VMI Collision Controller", func() {
 				pod := newTestPod(testNamespace, "colliding-pod",
 					withPodPhase(corev1.PodRunning),
 					withPodMACs(testMAC1))
-				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, vmi, pod)
+				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, collisionDetection, vmi, pod)
 
 				result, err := reconciler.Reconcile(ctx, reconcile.Request{
 					NamespacedName: types.NamespacedName{Namespace: testNamespace, Name: testVMIName},
@@ -1060,7 +1011,7 @@ var _ = Describe("VMI Collision Controller", func() {
 				pod := newTestPod(testNamespace, "pending-pod",
 					withPodPhase(corev1.PodPending),
 					withPodMACs(testMAC1))
-				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, vmi, pod)
+				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, collisionDetection, vmi, pod)
 
 				result, err := reconciler.Reconcile(ctx, reconcile.Request{
 					NamespacedName: types.NamespacedName{Namespace: testNamespace, Name: testVMIName},
@@ -1079,7 +1030,7 @@ var _ = Describe("VMI Collision Controller", func() {
 					withPodPhase(corev1.PodRunning),
 					withPodMACs(testMAC1),
 					withVirtLauncherLabel())
-				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, vmi, pod)
+				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, collisionDetection, vmi, pod)
 
 				result, err := reconciler.Reconcile(ctx, reconcile.Request{
 					NamespacedName: types.NamespacedName{Namespace: testNamespace, Name: testVMIName},
@@ -1100,7 +1051,7 @@ var _ = Describe("VMI Collision Controller", func() {
 				pod := newTestPod(testNamespace, "pod1",
 					withPodPhase(corev1.PodRunning),
 					withPodMACs(testMAC1))
-				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, vmi1, vmi2, pod)
+				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, collisionDetection, vmi1, vmi2, pod)
 
 				result, err := reconciler.Reconcile(ctx, reconcile.Request{
 					NamespacedName: types.NamespacedName{Namespace: testNamespace, Name: "vmi1"},
@@ -1129,18 +1080,16 @@ var _ = Describe("VMI Collision Controller", func() {
 				}))
 			})
 
-			It("should filter out Pod from unmanaged namespace", func() {
+			It("should exclude Pods when Pod collision detection is disabled", func() {
 				vmi := newVMI("managed-ns", testVMIName,
 					withPhase(kubevirtv1.Running),
 					withMACs(testMAC1))
+				other := newVMI("managed-ns", "other", withPhase(kubevirtv1.Running), withMACs(testMAC1))
 				pod := newTestPod("unmanaged-ns", "pod1",
 					withPodPhase(corev1.PodRunning),
 					withPodMACs(testMAC1))
-				mockPoolManager.managedNamespaces = map[string]bool{
-					"managed-ns":   true,
-					"unmanaged-ns": false,
-				}
-				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, vmi, pod)
+				collisionDetection.PodsEnabled = false
+				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, collisionDetection, vmi, other, pod)
 
 				result, err := reconciler.Reconcile(ctx, reconcile.Request{
 					NamespacedName: types.NamespacedName{Namespace: "managed-ns", Name: testVMIName},
@@ -1148,7 +1097,13 @@ var _ = Describe("VMI Collision Controller", func() {
 
 				Expect(err).ToNot(HaveOccurred())
 				Expect(result).To(Equal(reconcile.Result{}))
-				Expect(mockRecorder.Events).To(BeEmpty())
+				Expect(mockRecorder.Events).To(HaveLen(2))
+				Expect(mockPoolManager.collisionMapUpdates).To(Equal([]collisionMapUpdate{{
+					objectRef: vmiObjectRef(vmi.Namespace, vmi.Name),
+					collisions: map[string][]pool_manager.ObjectReference{
+						testMAC1: {vmiObjectRef(other.Namespace, other.Name)},
+					},
+				}}))
 			})
 		})
 
@@ -1160,7 +1115,7 @@ var _ = Describe("VMI Collision Controller", func() {
 					withPhase(kubevirtv1.Running),
 					withPluginBindingPodNetworkMAC("pod", "l2bridge", ovnGeneratedMAC),
 					withUnsupportedPodNetworkMAC("unused", testMAC1))
-				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, vmi)
+				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, collisionDetection, vmi)
 
 				result, err := reconciler.Reconcile(ctx, reconcile.Request{
 					NamespacedName: types.NamespacedName{Namespace: testNamespace, Name: testVMIName},
@@ -1178,7 +1133,7 @@ var _ = Describe("VMI Collision Controller", func() {
 				other := newVMI(testNamespace, "other",
 					withPhase(kubevirtv1.Running),
 					withMACs(testMAC1))
-				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, vmi, other)
+				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, collisionDetection, vmi, other)
 
 				result, err := reconciler.Reconcile(ctx, reconcile.Request{
 					NamespacedName: types.NamespacedName{Namespace: testNamespace, Name: testVMIName},
@@ -1196,7 +1151,7 @@ var _ = Describe("VMI Collision Controller", func() {
 				vmi2 := newVMI(testNamespace, "vmi2",
 					withPhase(kubevirtv1.Running),
 					withUnsupportedPodNetworkMAC("pod", ovnGeneratedMAC))
-				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, vmi1, vmi2)
+				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, collisionDetection, vmi1, vmi2)
 
 				result, err := reconciler.Reconcile(ctx, reconcile.Request{
 					NamespacedName: types.NamespacedName{Namespace: testNamespace, Name: "vmi1"},
@@ -1216,7 +1171,7 @@ var _ = Describe("VMI Collision Controller", func() {
 					withPhase(kubevirtv1.Running),
 					withMultusMAC("sec", "nad2", testMAC1))
 				var fakeClient client.Client
-				reconciler, mockRecorder, fakeClient = setupReconciler(mockPoolManager, vmi1, vmi2)
+				reconciler, mockRecorder, fakeClient = setupReconciler(mockPoolManager, collisionDetection, vmi1, vmi2)
 
 				result, err := reconciler.Reconcile(ctx, reconcile.Request{
 					NamespacedName: types.NamespacedName{Namespace: testNamespace, Name: "vmi1"},
@@ -1267,7 +1222,7 @@ var _ = Describe("VMI Collision Controller", func() {
 					withPhase(kubevirtv1.Running),
 					withUnsupportedPodNetworkMAC("pod", ovnGeneratedMAC),
 					withMultusMAC("sec", "nad2", testMAC1))
-				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, vmi1, vmi2)
+				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, collisionDetection, vmi1, vmi2)
 
 				result, err := reconciler.Reconcile(ctx, reconcile.Request{
 					NamespacedName: types.NamespacedName{Namespace: testNamespace, Name: "vmi1"},
@@ -1303,7 +1258,7 @@ var _ = Describe("VMI Collision Controller", func() {
 				vmi2 := newVMI(testNamespace, "vmi2",
 					withPhase(kubevirtv1.Running),
 					withMACs(testMAC1))
-				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, vmi1, vmi2)
+				reconciler, mockRecorder, _ = setupReconciler(mockPoolManager, collisionDetection, vmi1, vmi2)
 
 				result, err := reconciler.Reconcile(ctx, reconcile.Request{
 					NamespacedName: types.NamespacedName{Namespace: testNamespace, Name: "vmi1"},

@@ -14,6 +14,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/k8snetworkplumbingwg/kubemacpool/pkg/names"
 )
 
 const PodMACCollisionDetectionLabel = "pod-mac-collision-detection"
@@ -368,48 +370,38 @@ var _ = Describe("Pod MAC Collision Detection",
 			})
 		})
 
-		Context("Pod collision detection and namespace management", Label("pod-opt-in"), func() {
-			managedNamespace := OtherTestNamespace
-			notManagedNamespace := TestNamespace
-
-			BeforeEach(func() {
-				By("Setting pod webhook to opt-in mode")
-				Expect(setPodWebhookOptMode(optInMode)).To(Succeed(),
-					"should set pod opt-mode to opt-in in mutatingwebhookconfiguration")
-			})
-
+		Context("Pod collision detection enablement", func() {
 			AfterEach(func() {
 				cleanupTestPodsInNamespaces(testNamespaces)
-
-				By("Restoring pod webhook to opt-out mode")
-				Expect(setPodWebhookOptMode(optOutMode)).To(Succeed(),
-					"should restore pod opt-mode to opt-out in mutatingwebhookconfiguration")
 			})
 
-			Context("and both Pods are created in an opted-in namespace", func() {
+			Context("when enabled independently of allocation", func() {
 				var nadName string
 
 				BeforeEach(func() {
-					optInNamespaceForPods(managedNamespace)
+					Expect(addLabelsToNamespace(OtherTestNamespace,
+						map[string]string{podNamespaceOptInLabel: "ignore"})).To(Succeed())
 
 					nadName = randName("br")
-					Expect(createNetworkAttachmentDefinition(managedNamespace, nadName)).To(Succeed())
+					Expect(createNetworkAttachmentDefinition(TestNamespace, nadName)).To(Succeed())
+					Expect(createNetworkAttachmentDefinition(OtherTestNamespace, nadName)).To(Succeed())
 				})
 				AfterEach(func() {
-					Expect(deleteNetworkAttachmentDefinition(managedNamespace, nadName)).To(Succeed())
+					Expect(deleteNetworkAttachmentDefinition(TestNamespace, nadName)).To(Succeed())
+					Expect(deleteNetworkAttachmentDefinition(OtherTestNamespace, nadName)).To(Succeed())
 				})
 
-				It("should detect collision for Pods in opted-in namespace with duplicate MAC", Label(MetricsLabel), func() {
+				It("should detect cross-namespace collisions independently of allocation labels", Label(MetricsLabel), func() {
 					const sharedMAC = "02:00:00:00:bb:60"
 
-					pod1 := NewCollisionPod(managedNamespace, "test-pod-optin-1",
+					pod1 := NewCollisionPod(TestNamespace, "test-pod-1",
 						WithMultusNetwork(nadName, sharedMAC))
-					_, err := testClient.K8sClient.CoreV1().Pods(managedNamespace).Create(context.Background(), pod1, metav1.CreateOptions{})
+					_, err := testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.Background(), pod1, metav1.CreateOptions{})
 					Expect(err).ToNot(HaveOccurred())
 
-					pod2 := NewCollisionPod(managedNamespace, "test-pod-optin-2",
+					pod2 := NewCollisionPod(OtherTestNamespace, "test-pod-2",
 						WithMultusNetwork(nadName, sharedMAC))
-					_, err = testClient.K8sClient.CoreV1().Pods(managedNamespace).Create(context.Background(), pod2, metav1.CreateOptions{})
+					_, err = testClient.K8sClient.CoreV1().Pods(OtherTestNamespace).Create(context.Background(), pod2, metav1.CreateOptions{})
 					Expect(err).ToNot(HaveOccurred())
 
 					normalizedMAC, err := net.ParseMAC(sharedMAC)
@@ -430,43 +422,48 @@ var _ = Describe("Pod MAC Collision Detection",
 				})
 			})
 
-			Context("and one Pod is in an opted-in namespace and the other in a non-opted-in namespace", func() {
+			Context("when Pod collision detection is disabled", func() {
 				var nadName string
 
 				BeforeEach(func() {
-					optInNamespaceForPods(managedNamespace)
-
-					nadName = randName("br")
-					Expect(createNetworkAttachmentDefinition(notManagedNamespace, nadName)).To(Succeed())
-					Expect(createNetworkAttachmentDefinition(managedNamespace, nadName)).To(Succeed())
+					disableCollisionDetection(names.DISABLE_POD_COLLISION_DETECTION_ARG)
 				})
 				AfterEach(func() {
-					Expect(deleteNetworkAttachmentDefinition(notManagedNamespace, nadName)).To(Succeed())
-					Expect(deleteNetworkAttachmentDefinition(managedNamespace, nadName)).To(Succeed())
+					enableCollisionDetection(names.DISABLE_POD_COLLISION_DETECTION_ARG)
 				})
 
-				It("should not report collision for Pod in managed vs unmanaged namespace with same MAC", Label(MetricsLabel), func() {
+				BeforeEach(func() {
+					nadName = randName("br")
+					Expect(createNetworkAttachmentDefinition(TestNamespace, nadName)).To(Succeed())
+					Expect(createNetworkAttachmentDefinition(OtherTestNamespace, nadName)).To(Succeed())
+				})
+				AfterEach(func() {
+					Expect(deleteNetworkAttachmentDefinition(TestNamespace, nadName)).To(Succeed())
+					Expect(deleteNetworkAttachmentDefinition(OtherTestNamespace, nadName)).To(Succeed())
+				})
+
+				It("should not report collisions across namespaces", Label(MetricsLabel), func() {
 					const sharedMAC = "02:00:00:00:bb:70"
 
-					By("Creating Pod in unmanaged (non-opted-in) namespace")
-					podUnmanaged := NewCollisionPod(notManagedNamespace, "test-pod-unmanaged",
+					By("Creating a Pod in the first namespace")
+					pod1 := NewCollisionPod(TestNamespace, "test-pod-1",
 						WithMultusNetwork(nadName, sharedMAC))
-					_, err := testClient.K8sClient.CoreV1().Pods(notManagedNamespace).Create(context.Background(), podUnmanaged, metav1.CreateOptions{})
+					_, err := testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.Background(), pod1, metav1.CreateOptions{})
 					Expect(err).ToNot(HaveOccurred())
 
-					By("Creating Pod in managed (opted-in) namespace with same MAC")
-					podManaged := NewCollisionPod(managedNamespace, "test-pod-managed",
+					By("Creating a Pod with the same MAC in the second namespace")
+					pod2 := NewCollisionPod(OtherTestNamespace, "test-pod-2",
 						WithMultusNetwork(nadName, sharedMAC))
-					_, err = testClient.K8sClient.CoreV1().Pods(managedNamespace).Create(context.Background(), podManaged, metav1.CreateOptions{})
+					_, err = testClient.K8sClient.CoreV1().Pods(OtherTestNamespace).Create(context.Background(), pod2, metav1.CreateOptions{})
 					Expect(err).ToNot(HaveOccurred())
 
 					allPods := []podReference{
-						{podManaged.Namespace, podManaged.Name},
-						{podUnmanaged.Namespace, podUnmanaged.Name},
+						{pod1.Namespace, pod1.Name},
+						{pod2.Namespace, pod2.Name},
 					}
 
 					waitForPodsRunning(allPods)
-					expectNoPodMACCollisionEvents(allPods, "unmanaged namespace is ignored")
+					expectNoPodMACCollisionEvents(allPods, "Pod collision detection is disabled")
 					expectNoMACCollisionGaugeConsistently(sharedMAC)
 				})
 			})

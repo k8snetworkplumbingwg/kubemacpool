@@ -67,7 +67,8 @@ type KubeMacPoolManager struct {
 	waitingTime              int                // Duration in second to free macs of allocated vms that failed to start.
 	runtimeManager           manager.Manager    // Delegated controller-runtime manager
 	// tlsConfig contains TLS settings for servers (e.g.: webhook and metrics servers)
-	tlsConfig kmptls.Config
+	tlsConfig          kmptls.Config
+	collisionDetection maccollision.CollisionDetectionConfig
 }
 
 func NewKubeMacPoolManager(
@@ -75,6 +76,7 @@ func NewKubeMacPoolManager(
 	podName string,
 	metricsAddr string,
 	waitingTime int,
+	collisionDetection maccollision.CollisionDetectionConfig,
 	tlsConfig kmptls.Config,
 ) *KubeMacPoolManager {
 	kubemacpoolManager := &KubeMacPoolManager{
@@ -86,6 +88,7 @@ func NewKubeMacPoolManager(
 		metricsAddr:              metricsAddr,
 		waitingTime:              waitingTime,
 		tlsConfig:                tlsConfig,
+		collisionDetection:       collisionDetection,
 	}
 
 	signal.Notify(kubemacpoolManager.stopSignalChannel, os.Interrupt, os.Kill)
@@ -144,7 +147,7 @@ func (k *KubeMacPoolManager) Run(rangeStart, rangeEnd net.HardwareAddr) error {
 		go k.waitForSignal()
 
 		log.Info("Setting up controllers")
-		err = controller.AddToManager(k.runtimeManager, poolManager)
+		err = controller.AddToManager(k.runtimeManager, poolManager, k.collisionDetection)
 		if err != nil {
 			return errors.Wrap(err, "unable to register controllers to the manager")
 		}

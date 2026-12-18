@@ -16,6 +16,8 @@ import (
 
 	v1 "k8s.io/api/core/v1"
 	kubevirtv1 "kubevirt.io/api/core/v1"
+
+	"github.com/k8snetworkplumbingwg/kubemacpool/pkg/names"
 )
 
 const MACCollisionDetectionLabel = "mac-collision-detection"
@@ -527,60 +529,22 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 				})
 			})
 
-			Context("When running in opt-in mode", Label("vmi-opt-in"), func() {
-				BeforeEach(func() {
-					By("setting vm webhook to not accept all namespaces unless they include opt-in label")
-					err := setVMWebhookOptMode(optInMode)
-					Expect(err).ToNot(HaveOccurred(), "should set opt-mode to mutatingwebhookconfiguration")
-				})
-
-				Context("VMI collision detection in opted-in namespace", func() {
-					var allocatedMac string
+			Context("VMI collision detection enablement", func() {
+				Context("independently of allocation namespace selection", func() {
 					notManagedNamespace := TestNamespace
 					managedNamespace := OtherTestNamespace
 
-					Context("and both VMIs are created in an opted-in namespace", func() {
+					Context("when VMI collision detection is disabled", func() {
 						var nadName string
 
 						BeforeEach(func() {
-							optInNamespaceForVMs(managedNamespace)
-							allocatedMac = "02:00:00:11:22:33"
-							nadName = randName("br")
-							Expect(createNetworkAttachmentDefinition(managedNamespace, nadName)).To(Succeed())
+							disableCollisionDetection(names.DISABLE_VM_COLLISION_DETECTION_ARG)
 						})
 						AfterEach(func() {
-							Expect(deleteNetworkAttachmentDefinition(managedNamespace, nadName)).To(Succeed())
+							enableCollisionDetection(names.DISABLE_VM_COLLISION_DETECTION_ARG)
 						})
-						It("should detect collision for VMIs in opted-in namespace with duplicate MAC", Label(MetricsLabel), func() {
-							vmi1 := NewVMI(managedNamespace, "test-vmi-optin-1",
-								WithInterface(newInterface(nadName, allocatedMac)),
-								WithNetwork(newNetwork(nadName)))
-							Expect(testClient.CRClient.Create(context.Background(), vmi1)).To(Succeed())
-
-							vmi2 := NewVMI(managedNamespace, "test-vmi-optin-2",
-								WithInterface(newInterface(nadName, allocatedMac)),
-								WithNetwork(newNetwork(nadName)))
-							Expect(testClient.CRClient.Create(context.Background(), vmi2)).To(Succeed())
-
-							normalizedMAC, err := net.ParseMAC(allocatedMac)
-							Expect(err).ToNot(HaveOccurred())
-
-							conflictingVMIs := []vmiReference{
-								{vmi1.Namespace, vmi1.Name},
-								{vmi2.Namespace, vmi2.Name},
-							}
-
-							waitForVMIsRunning(conflictingVMIs)
-							expectMACCollisionEvents(normalizedMAC.String(), conflictingVMIs)
-							expectMACCollisionGauge(normalizedMAC.String(), len(conflictingVMIs))
-						})
-					})
-
-					Context("and one VMI is created in an opted-in namespace and the other in a non-opted-in namespace", func() {
-						var nadName string
 
 						BeforeEach(func() {
-							optInNamespaceForVMs(managedNamespace)
 							nadName = randName("br")
 							Expect(createNetworkAttachmentDefinition(notManagedNamespace, nadName)).To(Succeed())
 							Expect(createNetworkAttachmentDefinition(managedNamespace, nadName)).To(Succeed())
@@ -589,16 +553,16 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 							Expect(deleteNetworkAttachmentDefinition(notManagedNamespace, nadName)).To(Succeed())
 							Expect(deleteNetworkAttachmentDefinition(managedNamespace, nadName)).To(Succeed())
 						})
-						It("should not report collision for VMI in managed vs unmanaged namespace with same MAC", Label(MetricsLabel), func() {
+						It("should not report collisions across namespaces", Label(MetricsLabel), func() {
 							const sharedMAC = "02:00:00:77:88:99"
 
-							By("Creating VMI in unmanaged (non-opted-in) namespace")
+							By("Creating a VMI in the first namespace")
 							vmiUnmanaged := NewVMI(notManagedNamespace, "test-vmi-unmanaged",
 								WithInterface(newInterface(nadName, sharedMAC)),
 								WithNetwork(newNetwork(nadName)))
 							Expect(testClient.CRClient.Create(context.Background(), vmiUnmanaged)).To(Succeed())
 
-							By("Creating VMI in managed (opted-in) namespace with same MAC")
+							By("Creating a VMI with the same MAC in the second namespace")
 							vmiManaged := NewVMI(managedNamespace, "test-vmi-managed",
 								WithInterface(newInterface(nadName, sharedMAC)),
 								WithNetwork(newNetwork(nadName)))
@@ -610,7 +574,7 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 							}
 
 							waitForVMIsRunning(nonConflictingVMIs)
-							expectNoMACCollisionEvents(nonConflictingVMIs, "unmanaged namespace is ignored")
+							expectNoMACCollisionEvents(nonConflictingVMIs, "VMI collision detection is disabled")
 							expectNoMACCollisionGaugeConsistently(sharedMAC)
 						})
 					})
@@ -618,13 +582,8 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 				})
 			})
 
-			Context("When running in opt-out mode", Label("vmi-opt-out"), func() {
-				BeforeEach(func() {
-					By("setting vm webhook to accept all namespaces unless they include opt-out label")
-					Expect(setVMWebhookOptMode(optOutMode)).To(Succeed(), "should set opt-mode to mutatingwebhookconfiguration")
-				})
-
-				Context("and VMIs are created in a non-opted-out namespace", func() {
+			Context("When VMI collision detection is enabled across namespaces", func() {
+				Context("regardless of allocation labels", func() {
 					var nadName string
 
 					BeforeEach(func() {
@@ -663,32 +622,33 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 						expectMACCollisionGauge(normalizedMAC.String(), len(conflictingVMIs))
 					})
 
-					It("should not report collision for VMI in managed vs unmanaged namespace with same MAC", Label(MetricsLabel), func() {
+					It("should report collisions with an allocation-opted-out namespace", Label(MetricsLabel), func() {
 						const sharedMAC = "02:00:00:88:99:aa"
 
-						By("Opting out OtherTestNamespace to make it unmanaged")
-						optOutNamespaceForVMs(OtherTestNamespace)
+						By("Opting out OtherTestNamespace from VM allocation")
+						Expect(addLabelsToNamespace(OtherTestNamespace,
+							map[string]string{vmNamespaceOptInLabel: "ignore"})).To(Succeed())
 
-						By("Creating VMI in unmanaged (opted-out) namespace")
+						By("Creating a VMI in the allocation-opted-out namespace")
 						vmiUnmanaged := NewVMI(OtherTestNamespace, "test-vmi-unmanaged",
 							WithInterface(newInterface(nadName, sharedMAC)),
 							WithNetwork(newNetwork(nadName)))
 						Expect(testClient.CRClient.Create(context.Background(), vmiUnmanaged)).To(Succeed())
 
-						By("Creating VMI in managed (non-opted-out) namespace with same MAC")
+						By("Creating a VMI in the other namespace with the same MAC")
 						vmiManaged := NewVMI(TestNamespace, "test-vmi-managed",
 							WithInterface(newInterface(nadName, sharedMAC)),
 							WithNetwork(newNetwork(nadName)))
 						Expect(testClient.CRClient.Create(context.Background(), vmiManaged)).To(Succeed())
 
-						nonConflictingVMIs := []vmiReference{
+						conflictingVMIs := []vmiReference{
 							{vmiManaged.Namespace, vmiManaged.Name},
 							{vmiUnmanaged.Namespace, vmiUnmanaged.Name},
 						}
 
-						waitForVMIsRunning(nonConflictingVMIs)
-						expectNoMACCollisionEvents(nonConflictingVMIs, "unmanaged namespace is ignored")
-						expectNoMACCollisionGaugeConsistently(sharedMAC)
+						waitForVMIsRunning(conflictingVMIs)
+						expectMACCollisionEvents(sharedMAC, conflictingVMIs)
+						expectMACCollisionGauge(sharedMAC, len(conflictingVMIs))
 					})
 				})
 

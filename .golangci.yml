@@ -58,6 +58,10 @@ linters:
     goconst:
       min-len: 2
       min-occurrences: 2
+      # Preserve the detection scope used before the Go 1.27 linter upgrade.
+      exclude-types:
+        - Call
+        - CompositeLit
     gocritic:
       disabled-checks:
         - dupImport

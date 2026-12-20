@@ -21,6 +21,7 @@ import (
 )
 
 const MACCollisionDetectionLabel = "mac-collision-detection"
+const VMICollisionDetectionDisabledLabel = "vmi-collision-detection-disabled"
 const MetricsLabel = "metrics"
 
 // TODO: the rfe_id was taken from kubernetes-nmstate we have to discover the right parameters here
@@ -534,7 +535,7 @@ var _ = Describe("[rfe_id:3503][crit:medium][vendor:cnv-qe@redhat.com][level:com
 					notManagedNamespace := TestNamespace
 					managedNamespace := OtherTestNamespace
 
-					Context("when VMI collision detection is disabled", func() {
+					Context("when VMI collision detection is disabled", Label(VMICollisionDetectionDisabledLabel), func() {
 						var nadName string
 
 						BeforeEach(func() {

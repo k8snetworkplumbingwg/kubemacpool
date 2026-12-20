@@ -64,7 +64,6 @@ type PoolManager struct {
 	currentMac             net.HardwareAddr // last given mac
 	managerNamespace       string
 	macPoolMap             macMap                       // allocated mac map and macEntry
-	podToMacPoolMap        map[string]map[string]string // map allocated mac address by networkname and namespace/podname: {"namespace/podname: {"network name": "mac address"}}
 	collidingObjectsPerMAC map[string][]ObjectReference // track objects with colliding MACs: {"mac": [ObjectReference]}
 	collisionGauge         CollisionGauge               // gauge for tracking MAC collisions
 	poolMutex              sync.Mutex                   // mutex for allocation an release
@@ -87,7 +86,7 @@ var ErrFull = errors.New("the range is full")
 
 type macEntry struct {
 	instanceName         string
-	macInstanceKey       string // for vms, it holds the interface Name, for pods, it holds the network Name
+	macInstanceKey       string // interface name
 	transactionTimestamp *time.Time
 }
 
@@ -128,7 +127,6 @@ func NewPoolManager(
 		kubeClient:       kubeClient,
 		isKubevirt:       kubevirtExist,
 		managerNamespace: managerNamespace,
-		podToMacPoolMap:  map[string]map[string]string{},
 		macPoolMap:       macMap{},
 		poolMutex:        sync.Mutex{},
 		rangeMutex:       sync.RWMutex{},
@@ -224,17 +222,7 @@ func (p *PoolManager) getManagedNamespaces(webhookName string) (map[string]struc
 }
 
 func (p *PoolManager) InitMaps() error {
-	err := p.initPodMap()
-	if err != nil {
-		return err
-	}
-
-	err = p.initVirtualMachineMap()
-	if err != nil {
-		return err
-	}
-
-	return nil
+	return p.initVirtualMachineMap()
 }
 
 func checkRange(startMac, endMac net.HardwareAddr) error {

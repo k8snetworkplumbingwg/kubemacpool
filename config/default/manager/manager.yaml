@@ -9,9 +9,6 @@ kind: Namespace
 metadata:
   labels:
     pod-security.kubernetes.io/enforce: "restricted"
-    # in case mutatepods is set to opt-out mode,
-    # make sure that KubeMacPool pods are also opted-out
-    # to prevent dead-lock.
   name: system
 ---
 apiVersion: v1
@@ -49,7 +46,7 @@ spec:
         control-plane: mac-controller-manager
         controller-tools.k8s.io: "1.0"
       annotations:
-        description: KubeMacPool manages MAC allocation to Pods and VMs
+        description: KubeMacPool manages MAC allocation to VMs
     spec:
       serviceAccountName: sa
       tolerations:
@@ -263,33 +260,6 @@ metadata:
   # metadata.name will be kubemacpool-mutator (prefix added by kustomize)
   name: mutator
 webhooks:
-  - name: mutatepods.kubemacpool.io
-    sideEffects: NoneOnDryRun
-    admissionReviewVersions: ["v1", "v1beta1"]
-    clientConfig:
-      # caBundle will be updated by the kube-admission-webhook library
-      service:
-        name: kubemacpool-service
-        namespace: kubemacpool-system
-        path: "/mutate-pods"
-    failurePolicy: Fail
-    namespaceSelector:
-      matchExpressions:
-      - key: runlevel
-        operator: NotIn
-        values:
-          - "0"
-          - "1"
-      - key: openshift.io/run-level
-        operator: NotIn
-        values:
-          - "0"
-          - "1"
-    rules:
-      - operations: ["CREATE"]
-        apiGroups: [""]
-        apiVersions: ["v1"]
-        resources: ["pods"]
   - name: mutatevirtualmachines.kubemacpool.io
     sideEffects: NoneOnDryRun
     admissionReviewVersions: ["v1", "v1beta1"]

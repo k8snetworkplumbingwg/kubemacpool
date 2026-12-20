@@ -1,6 +1,6 @@
 # Kubemacpool
 
-Kubemacpool provides collision-aware MAC address allocation for Pods and VirtualMachines in a Kubernetes cluster operating 
+Kubemacpool provides collision-aware MAC address allocation for VirtualMachines in a Kubernetes cluster operating
 with multiple CNI plugins, using [Network Plumbing Working Group de-facto standard](https://github.com/k8snetworkplumbingwg/multi-net-spec).
 
 ## Deployment
@@ -13,8 +13,13 @@ In case you just want to try it out, consider spinning up a [local virtualized c
 
 ## Usage
 
-Once Kubemacpool is deployed, you can simply create a Pod or a VirtualMachine, and Kubemacpool will assign a unique 
-MAC address from the pool.
+Once Kubemacpool is deployed, you can simply create a VirtualMachine, and Kubemacpool will assign a
+MAC address unique within its allocation pool. This does not guarantee uniqueness
+against Pod MACs; see the [collision detection limitations](doc/vm-creation-example.md).
+
+Pod MAC allocation and allocation-pool tracking are no longer supported.
+Post-creation MAC collision detection and alerts remain available for Pods and
+VirtualMachineInstances.
 
 For example, a simple VirtualMachine can be created by issuing the following commands:
 
@@ -49,11 +54,11 @@ spec:
 ...
 ```
 
-For more examples see [VirtualMachine Allocation Example Guide](doc/vm-creation-example.md) and [Pod Allocation Example Guide](doc/pod-creation-example.md).
+For more examples see [VirtualMachine Allocation Example Guide](doc/vm-creation-example.md) and [Pod MAC Collision Detection Guide](doc/pod-creation-example.md).
 
 ### Kubemacpool Opt-modes
 
-A user can specify whether MAC address will be allocated to all VirtualMachines and Pods by default or not.
+A user can specify whether MAC addresses will be allocated to VirtualMachines by default or not.
 For more information, see [Kubemacpool Opt-Modes](doc/opt-modes.md).
 
 ### Collision detection

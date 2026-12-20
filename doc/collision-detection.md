@@ -8,8 +8,7 @@ binary. The manager accepts two boolean flags to disable them:
 - `--disable-vm-collision-detection`
 
 The release manifest sets `--disable-pod-collision-detection`, leaving VMI
-collision detection enabled and Pod collision detection disabled, matching which
-allocation webhooks manage resources by default in a release deployment. The
+collision detection enabled and Pod collision detection disabled. The
 default and test manifests omit both flags, enabling both detectors. Configure
 the flags in the manager Deployment's container arguments. Changing a flag rolls
 the manager Deployment.

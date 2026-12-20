@@ -17,7 +17,6 @@ limitations under the License.
 package pool_manager
 
 import (
-	"encoding/json"
 	"fmt"
 	"math"
 	"net"
@@ -26,7 +25,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
-	multus "gopkg.in/k8snetworkplumbingwg/multus-cni.v3/pkg/types"
 	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -35,8 +33,6 @@ import (
 	"k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
-
-	networkv1 "github.com/k8snetworkplumbingwg/network-attachment-definition-client/pkg/apis/k8s.cni.cncf.io/v1"
 
 	kubevirt "kubevirt.io/api/core/v1"
 )
@@ -48,32 +44,10 @@ const (
 )
 
 var _ = Describe("Pool", func() {
-	beforeAllocationAnnotation := map[string]string{networkv1.NetworkAttachmentAnnot: `[{ "name": "ovs-conf"}]`}
-	afterAllocationAnnotation := func(namespace, macAddress string) map[string]string {
-		return map[string]string{networkv1.NetworkAttachmentAnnot: `[{"name":"ovs-conf","namespace":"` + namespace + `","mac":"` + macAddress + `","cni-args":null}]`}
-	}
 	const (
-		managedNamespaceMAC   = "03:00:00:00:00:00"
-		unmanagedNamespaceMAC = "03:00:00:00:00:FF"
-
 		minRangeMACPool = "02:00:00:00:00:00"
 		maxRangeMACPool = "02:FF:FF:FF:FF:FF"
 	)
-	managedPodWithMacAllocated := v1.Pod{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:        "podpod",
-			Namespace:   managedNamespaceName,
-			Annotations: afterAllocationAnnotation(managedNamespaceName, managedNamespaceMAC),
-		},
-	}
-
-	unmanagedPodWithMacAllocated := v1.Pod{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:        "unmanagedPod",
-			Namespace:   notManagedNamespaceName,
-			Annotations: afterAllocationAnnotation(notManagedNamespaceName, unmanagedNamespaceMAC),
-		},
-	}
 
 	Describe("Internal Functions", func() {
 		DescribeTable("should return the next mac address", func(macAddr, nextMacAddr string) {
@@ -215,26 +189,6 @@ var _ = Describe("Pool", func() {
 				Expect(err.Error()).To(Equal("failed to set initial ranges: invalid range end: invalid mac address. Multicast addressing is not supported. Unicast addressing must be used. The first octet is 0X5"))
 			})
 
-			Context("When poolManager is initialized when there are pods on managed and unmanaged namespaces", func() {
-				var poolManager *PoolManager
-				BeforeEach(func() {
-					poolManager = createPoolManager(minRangeMACPool, maxRangeMACPool, OptOutMode, &managedPodWithMacAllocated, &unmanagedPodWithMacAllocated)
-					Expect(poolManager).ToNot(BeNil())
-				})
-				It("Should initialize the macPoolmap only with macs on the mananged pods", func() {
-					Expect(poolManager.macPoolMap).To(HaveLen(1))
-					entries, exist := poolManager.macPoolMap[NewMacKey(managedNamespaceMAC)]
-					Expect(exist).To(BeTrue(), "should include the mac allocated by the managed pod")
-					Expect(entries).To(HaveLen(1))
-					expectMacEntry := macEntry{
-						instanceName:         fmt.Sprintf("pod/%s/%s", managedPodWithMacAllocated.Namespace, managedPodWithMacAllocated.Name),
-						macInstanceKey:       "ovs-conf",
-						transactionTimestamp: nil,
-					}
-					Expect(entries[0]).To(Equal(expectMacEntry))
-				})
-
-			})
 		})
 	})
 
@@ -445,41 +399,38 @@ var _ = Describe("Pool", func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(poolManager.macPoolMap).To(BeEmpty(), "Should not allocate mac for unsupported bridge binding")
 		})
-		Context("and there is a pre-existing pod with mac allocated to it", func() {
-			var poolManager *PoolManager
-			BeforeEach(func() {
-				poolManager = createPoolManager(minRangeMACPool, maxRangeMACPool, OptOutMode, &managedPodWithMacAllocated)
-			})
-			It("should allocate a new mac and release it for masquerade", func() {
-				newVM := masqueradeVM
-				newVM.Name = "newVM"
-				transactionTimestamp := updateTransactionTimestamp(0)
-				err := poolManager.AllocateVirtualMachineMac(&newVM, &transactionTimestamp, true, logger)
-				Expect(err).ToNot(HaveOccurred())
+		It("should allocate a new mac and release it for masquerade", func() {
+			poolManager := createPoolManager(minRangeMACPool, maxRangeMACPool, OptOutMode)
+			newVM := masqueradeVM
+			newVM.Name = "newVM"
+			transactionTimestamp := updateTransactionTimestamp(0)
+			err := poolManager.AllocateVirtualMachineMac(&newVM, &transactionTimestamp, true, logger)
+			Expect(err).ToNot(HaveOccurred())
 
-				expectedUpdatedMACs := interfaceMACsToList(newVM.Spec.Template.Spec.Domain.Devices.Interfaces)
-				Expect(checkMacPoolMapEntries(poolManager.macPoolMap, &transactionTimestamp, expectedUpdatedMACs, []string{managedNamespaceMAC})).To(Succeed(), "Failed to check macs in macMap")
+			expectedUpdatedMACs := interfaceMACsToList(newVM.Spec.Template.Spec.Domain.Devices.Interfaces)
+			Expect(checkMacPoolMapEntries(poolManager.macPoolMap, &transactionTimestamp, expectedUpdatedMACs, nil)).
+				To(Succeed(), "Failed to check macs in macMap")
 
-				err = poolManager.ReleaseAllVirtualMachineMacs(VmNamespaced(&newVM), logger)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(poolManager.macPoolMap).To(HaveLen(1), "Should keep the pod mac in the macMap")
-				Expect(checkMacPoolMapEntries(poolManager.macPoolMap, &transactionTimestamp, []string{}, []string{managedNamespaceMAC})).To(Succeed(), "Failed to check macs in macMap")
-			})
-			It("should allocate a new mac and release it for multiple interfaces", func() {
-				newVM := multipleInterfacesVM.DeepCopy()
-				newVM.Name = "newVM"
+			err = poolManager.ReleaseAllVirtualMachineMacs(VmNamespaced(&newVM), logger)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(poolManager.macPoolMap).To(BeEmpty())
+		})
+		It("should allocate a new mac and release it for multiple interfaces", func() {
+			poolManager := createPoolManager(minRangeMACPool, maxRangeMACPool, OptOutMode)
+			newVM := multipleInterfacesVM.DeepCopy()
+			newVM.Name = "newVM"
 
-				transactionTimestamp := updateTransactionTimestamp(0)
-				err := poolManager.AllocateVirtualMachineMac(newVM, &transactionTimestamp, true, logger)
-				Expect(err).ToNot(HaveOccurred())
+			transactionTimestamp := updateTransactionTimestamp(0)
+			err := poolManager.AllocateVirtualMachineMac(newVM, &transactionTimestamp, true, logger)
+			Expect(err).ToNot(HaveOccurred())
 
-				expectedUpdatedMACs := interfaceMACsToList(newVM.Spec.Template.Spec.Domain.Devices.Interfaces)
-				Expect(checkMacPoolMapEntries(poolManager.macPoolMap, &transactionTimestamp, expectedUpdatedMACs, []string{managedNamespaceMAC})).To(Succeed(), "Failed to check macs in macMap")
+			expectedUpdatedMACs := interfaceMACsToList(newVM.Spec.Template.Spec.Domain.Devices.Interfaces)
+			Expect(checkMacPoolMapEntries(poolManager.macPoolMap, &transactionTimestamp, expectedUpdatedMACs, nil)).
+				To(Succeed(), "Failed to check macs in macMap")
 
-				err = poolManager.ReleaseAllVirtualMachineMacs(VmNamespaced(newVM), logf.Log.WithName("VirtualMachine Controller"))
-				Expect(err).ToNot(HaveOccurred())
-				Expect(checkMacPoolMapEntries(poolManager.macPoolMap, &transactionTimestamp, []string{}, []string{managedNamespaceMAC})).To(Succeed(), "Failed to check macs in macMap")
-			})
+			err = poolManager.ReleaseAllVirtualMachineMacs(VmNamespaced(newVM), logf.Log.WithName("VirtualMachine Controller"))
+			Expect(err).ToNot(HaveOccurred())
+			Expect(poolManager.macPoolMap).To(BeEmpty())
 		})
 		Describe("Update vm object", func() {
 			It("should preserve disk.io configuration on update", func() {
@@ -859,127 +810,6 @@ var _ = Describe("Pool", func() {
 		})
 	})
 
-	Describe("Pool Manager Functions For pod", func() {
-		It("should allocate a new mac and release it", func() {
-			poolManager := createPoolManager(minRangeMACPool, maxRangeMACPool, OptOutMode, &managedPodWithMacAllocated)
-			newPod := managedPodWithMacAllocated
-			newPod.Name = "newPod"
-			newPod.Annotations = beforeAllocationAnnotation
-
-			err := poolManager.AllocatePodMac(&newPod, true)
-			Expect(err).ToNot(HaveOccurred())
-			preAllocatedPodMAC := managedNamespaceMAC
-			allocatedMAC, err := getAllocatedMacByInterface(newPod.Annotations[networkv1.NetworkAttachmentAnnot], "ovs-conf")
-			Expect(err).ToNot(HaveOccurred())
-
-			expectedUpdatedMACs := []string{preAllocatedPodMAC, allocatedMAC}
-			Expect(checkMacPoolMapEntries(poolManager.macPoolMap, nil, expectedUpdatedMACs, []string{})).To(Succeed(), "Failed to check macs in macMap")
-
-			Expect(newPod.Annotations[networkv1.NetworkAttachmentAnnot]).To(Equal(afterAllocationAnnotation(managedNamespaceName, allocatedMAC)[networkv1.NetworkAttachmentAnnot]))
-			expectedMacEntry := macEntry{
-				transactionTimestamp: nil,
-				instanceName:         podNamespaced(&newPod),
-				macInstanceKey:       "ovs-conf",
-			}
-			entries := poolManager.macPoolMap[NewMacKey(allocatedMAC)]
-			Expect(entries).To(HaveLen(1))
-			Expect(entries[0]).To(Equal(expectedMacEntry))
-
-			err = poolManager.ReleaseAllPodMacs(podNamespaced(&newPod))
-			Expect(err).ToNot(HaveOccurred())
-
-			expectedUpdatedMACs = []string{preAllocatedPodMAC}
-			Expect(checkMacPoolMapEntries(poolManager.macPoolMap, nil, expectedUpdatedMACs, []string{})).To(Succeed(), "Failed to check macs in macMap")
-
-			_, exist := poolManager.macPoolMap[NewMacKey(allocatedMAC)]
-			Expect(exist).To(BeFalse())
-		})
-		It("should allocate requested mac when empty", func() {
-			poolManager := createPoolManager(minRangeMACPool, maxRangeMACPool, OptOutMode)
-			newPod := managedPodWithMacAllocated
-			newPod.Name = "newPod"
-
-			err := poolManager.AllocatePodMac(&newPod, true)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(newPod.Annotations[networkv1.NetworkAttachmentAnnot]).To(Equal(afterAllocationAnnotation(managedNamespaceName, managedNamespaceMAC)[networkv1.NetworkAttachmentAnnot]))
-		})
-		It("should allow a pod requesting a MAC already allocated to another pod", func() {
-			poolManager := createPoolManager(minRangeMACPool, maxRangeMACPool, OptOutMode, &managedPodWithMacAllocated)
-
-			duplicatePod := v1.Pod{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:        "duplicate-pod",
-					Namespace:   managedNamespaceName,
-					Annotations: afterAllocationAnnotation(managedNamespaceName, managedNamespaceMAC),
-				},
-			}
-
-			err := poolManager.AllocatePodMac(&duplicatePod, true)
-			Expect(err).ToNot(HaveOccurred())
-
-			entries, exist := poolManager.macPoolMap[NewMacKey(managedNamespaceMAC)]
-			Expect(exist).To(BeTrue())
-			Expect(entries).To(HaveLen(2))
-			Expect(entries[0].instanceName).To(Equal(podNamespaced(&managedPodWithMacAllocated)))
-			Expect(entries[1].instanceName).To(Equal(podNamespaced(&duplicatePod)))
-		})
-	})
-
-	Describe("Multus Network Annotations API Tests", func() {
-		Context("when pool-manager is configured with available addresses", func() {
-			poolManager := &PoolManager{}
-
-			BeforeEach(func() {
-				poolManager = createPoolManager(minRangeMACPool, maxRangeMACPool, OptOutMode)
-				Expect(poolManager).ToNot(Equal(nil), "should create pool-manager")
-			})
-
-			DescribeTable("should allocate mac-address correspond to the one specified in the networks annotation",
-				func(networkRequestAnnotation string) {
-					pod := v1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "testPod", Namespace: "default"}}
-					pod.Annotations = map[string]string{networkv1.NetworkAttachmentAnnot: fmt.Sprintf("%s", networkRequestAnnotation)}
-
-					By("Request specific mac-address by adding the address to the networks pod annotation")
-					err := poolManager.AllocatePodMac(&pod, true)
-					Expect(err).ToNot(HaveOccurred(), "should allocate mac address and ip address correspond to networks annotation")
-
-					By("Convert obtained networks annotation JSON to multus.NetworkSelectionElement array")
-					obtainedNetworksAnnotationJson := pod.Annotations[networkv1.NetworkAttachmentAnnot]
-					obtainedNetworksAnnotation := []multus.NetworkSelectionElement{}
-					err = json.Unmarshal([]byte(obtainedNetworksAnnotationJson), &obtainedNetworksAnnotation)
-					Expect(err).ToNot(HaveOccurred(), "should convert obtained annotation as json to multus.NetworkSelectionElement")
-
-					By("Convert expected networks annotation JSON to multus.NetworkSelectionElement array")
-					expectedNetworksAnnotation := []multus.NetworkSelectionElement{}
-					err = json.Unmarshal([]byte(networkRequestAnnotation), &expectedNetworksAnnotation)
-					Expect(err).ToNot(HaveOccurred(), "should convert expected annotation as json to multus.NetworkSelectionElement")
-
-					By("Compare between each obtained and expected network request")
-					for _, expectedNetwork := range expectedNetworksAnnotation {
-						Expect(obtainedNetworksAnnotation).To(ContainElement(expectedNetwork))
-					}
-				},
-				Entry("with single ip-address request as string array",
-					`[{"name":"ovs-conf","namespace":"default","ips":["10.10.0.1"],"mac":"02:00:00:00:00:00"}]`),
-				Entry("with multiple ip-address request as string array",
-					`[{"name":"ovs-conf","namespace":"default","ips":["10.10.0.1","10.10.0.2","10.0.0.3"],"mac":"02:00:00:00:00:00"}]`),
-				Entry("with multiple networks requsets", `[
-						{"name":"ovs-conf","namespace":"default","ips":["10.10.0.1","10.10.0.2","10.0.0.3"],"mac":"02:00:00:00:00:00"},
-						{"name":"cnv-bridge","namespace":"openshift-cnv","ips":["192.168.66.100","192.168.66.101"],"mac":"02:F0:F0:F0:F0:F0"}
-				]`),
-			)
-			It("should fail to allocate requested mac-address, with ip-address request as string instead of string array", func() {
-				pod := v1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "testPod", Namespace: "default"}}
-				pod.Annotations = map[string]string{
-					networkv1.NetworkAttachmentAnnot: `[{"name":"ovs-conf","namespace":"default","ips":"10.10.0.1","mac":"02:00:00:00:00:00"}]`}
-
-				By("Request specific mac-address by adding the address to the networks pod annotation")
-				err := poolManager.AllocatePodMac(&pod, true)
-				Expect(err).To(HaveOccurred(), "should fail to allocate mac address due to bad annotation format")
-			})
-		})
-	})
-
 	type isNamespaceManagedParams struct {
 		webhookName        string
 		optMode            OptMode
@@ -1046,51 +876,6 @@ var _ = Describe("Pool", func() {
 					expectedResult:     false,
 					failureDescription: "Should reject namespace if an error has occurred during the function operation",
 				}),
-			Entry("Pods: when opt-mode is opt-in and using a managed namespace with allocate label",
-				&isNamespaceManagedParams{
-					webhookName:        podsWebhookName,
-					optMode:            OptInMode,
-					namespaceName:      managedNamespaceName,
-					ErrorTextExpected:  "",
-					expectedResult:     true,
-					failureDescription: "Should include namespace when in opt-in and allocate label is set in the namespace",
-				}),
-			Entry("Pods: when opt-mode is opt-in and using a non-managed namespace without labels",
-				&isNamespaceManagedParams{
-					webhookName:        podsWebhookName,
-					optMode:            OptInMode,
-					namespaceName:      notManagedNamespaceName,
-					ErrorTextExpected:  "",
-					expectedResult:     false,
-					failureDescription: "Should not include namespace by default unless allocate label is set in the namespace",
-				}),
-			Entry("Pods: when opt-mode is opt-out and using a non-managed namespace with ignore label",
-				&isNamespaceManagedParams{
-					webhookName:        podsWebhookName,
-					optMode:            OptOutMode,
-					namespaceName:      notManagedNamespaceName,
-					ErrorTextExpected:  "",
-					expectedResult:     false,
-					failureDescription: "Should exclude namespace when in opt-out and ignore label is set in the namespace",
-				}),
-			Entry("Pods: when opt-mode is opt-out and using a managed namespace without labels",
-				&isNamespaceManagedParams{
-					webhookName:        podsWebhookName,
-					optMode:            OptOutMode,
-					namespaceName:      managedNamespaceName,
-					ErrorTextExpected:  "",
-					expectedResult:     true,
-					failureDescription: "Should include namespace by default unless ignore label is set in the namespace",
-				}),
-			Entry("Pods: when namespace is not found",
-				&isNamespaceManagedParams{
-					webhookName:        podsWebhookName,
-					optMode:            OptInMode,
-					namespaceName:      "non-existing-namespace-name",
-					ErrorTextExpected:  "failed to get namespace: namespaces \"non-existing-namespace-name\" not found",
-					expectedResult:     false,
-					failureDescription: "Should reject namespace if an error has occurred during the function operation",
-				}),
 		)
 	})
 })
@@ -1126,35 +911,11 @@ func appendOptOutModes(fakeObjectsForClient []runtime.Object) []runtime.Object {
 					},
 				},
 			},
-			admissionregistrationv1.MutatingWebhook{
-				Name:                    podsWebhookName,
-				SideEffects:             &noneOnDryRun,
-				AdmissionReviewVersions: []string{"v1", "v1beta1"},
-				NamespaceSelector: &metav1.LabelSelector{
-					MatchExpressions: []metav1.LabelSelectorRequirement{
-						metav1.LabelSelectorRequirement{
-							Key:      "runlevel",
-							Operator: "NotIn",
-							Values:   []string{"0", "1"},
-						},
-						metav1.LabelSelectorRequirement{
-							Key:      "openshift.io/run-level",
-							Operator: "NotIn",
-							Values:   []string{"0", "1"},
-						},
-						metav1.LabelSelectorRequirement{
-							Key:      podsWebhookName,
-							Operator: "NotIn",
-							Values:   []string{"ignore"},
-						},
-					},
-				},
-			},
 		},
 	}
 	managedNamespace := &v1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: managedNamespaceName}}
 	notManagedNamespace := &v1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: notManagedNamespaceName, Labels: map[string]string{podsWebhookName: "ignore", virtualMachnesWebhookName: "ignore"}}}
-	By("Setting kubemacpool MutatingWebhookConfigurations to opt-out mode on vms and pods")
+	By("Setting kubemacpool VM allocation to opt-out mode")
 	fakeObjectsForClient = append(fakeObjectsForClient, mutatingWebhookConfiguration)
 	By("Setting managed and non-managed namespaces")
 	fakeObjectsForClient = append(fakeObjectsForClient, managedNamespace, notManagedNamespace)
@@ -1192,35 +953,11 @@ func appendOptInModes(fakeObjectsForClient []runtime.Object) []runtime.Object {
 					},
 				},
 			},
-			admissionregistrationv1.MutatingWebhook{
-				Name:                    podsWebhookName,
-				SideEffects:             &noneOnDryRun,
-				AdmissionReviewVersions: []string{"v1", "v1beta1"},
-				NamespaceSelector: &metav1.LabelSelector{
-					MatchExpressions: []metav1.LabelSelectorRequirement{
-						metav1.LabelSelectorRequirement{
-							Key:      "runlevel",
-							Operator: "NotIn",
-							Values:   []string{"0", "1"},
-						},
-						metav1.LabelSelectorRequirement{
-							Key:      "openshift.io/run-level",
-							Operator: "NotIn",
-							Values:   []string{"0", "1"},
-						},
-						metav1.LabelSelectorRequirement{
-							Key:      podsWebhookName,
-							Operator: "In",
-							Values:   []string{"allocate"},
-						},
-					},
-				},
-			},
 		},
 	}
 	managedNamespace := &v1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: managedNamespaceName, Labels: map[string]string{podsWebhookName: "allocate", virtualMachnesWebhookName: "allocate"}}}
 	notManagedNamespace := &v1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: notManagedNamespaceName}}
-	By("Setting kubemacpool MutatingWebhookConfigurations to opt-in mode on vms and pods")
+	By("Setting kubemacpool VM allocation to opt-in mode")
 	fakeObjectsForClient = append(fakeObjectsForClient, mutatingWebhookConfiguration)
 	By("Setting managed and non-managed namespaces")
 	fakeObjectsForClient = append(fakeObjectsForClient, managedNamespace, notManagedNamespace)
@@ -1285,31 +1022,4 @@ func interfaceMACsToList(interfaces []kubevirt.Interface) []string {
 		}
 	}
 	return macList
-}
-
-func getAllocatedMacByInterface(networksAnnot string, iface string) (string, error) {
-	if networksAnnot == "" {
-		return "", fmt.Errorf("network annotation empty")
-	}
-
-	type Network struct {
-		Name string `json:"name"`
-		MAC  string `json:"mac"`
-	}
-
-	var networks []Network
-	if err := json.Unmarshal([]byte(networksAnnot), &networks); err != nil {
-		return "", fmt.Errorf("failed to unmarshal JSON: %w", err)
-	}
-
-	if len(networks) == 0 {
-		return "", fmt.Errorf("networks array is empty")
-	}
-
-	for _, network := range networks {
-		if network.Name == iface {
-			return network.MAC, nil
-		}
-	}
-	return "", fmt.Errorf("interface %s not found", iface)
 }

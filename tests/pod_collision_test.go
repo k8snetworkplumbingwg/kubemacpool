@@ -37,10 +37,6 @@ var _ = Describe("Pod MAC Collision Detection",
 		})
 
 		Context("Pod-Pod Collision Detection", func() {
-			BeforeEach(func() {
-				optInNamespaceForPods(TestNamespace)
-			})
-
 			AfterEach(func() {
 				cleanupTestPodsInNamespaces(testNamespaces)
 			})
@@ -373,53 +369,6 @@ var _ = Describe("Pod MAC Collision Detection",
 		Context("Pod collision detection enablement", func() {
 			AfterEach(func() {
 				cleanupTestPodsInNamespaces(testNamespaces)
-			})
-
-			Context("when enabled independently of allocation", func() {
-				var nadName string
-
-				BeforeEach(func() {
-					Expect(addLabelsToNamespace(OtherTestNamespace,
-						map[string]string{podNamespaceOptInLabel: "ignore"})).To(Succeed())
-
-					nadName = randName("br")
-					Expect(createNetworkAttachmentDefinition(TestNamespace, nadName)).To(Succeed())
-					Expect(createNetworkAttachmentDefinition(OtherTestNamespace, nadName)).To(Succeed())
-				})
-				AfterEach(func() {
-					Expect(deleteNetworkAttachmentDefinition(TestNamespace, nadName)).To(Succeed())
-					Expect(deleteNetworkAttachmentDefinition(OtherTestNamespace, nadName)).To(Succeed())
-				})
-
-				It("should detect cross-namespace collisions independently of allocation labels", Label(MetricsLabel), func() {
-					const sharedMAC = "02:00:00:00:bb:60"
-
-					pod1 := NewCollisionPod(TestNamespace, "test-pod-1",
-						WithMultusNetwork(nadName, sharedMAC))
-					_, err := testClient.K8sClient.CoreV1().Pods(TestNamespace).Create(context.Background(), pod1, metav1.CreateOptions{})
-					Expect(err).ToNot(HaveOccurred())
-
-					pod2 := NewCollisionPod(OtherTestNamespace, "test-pod-2",
-						WithMultusNetwork(nadName, sharedMAC))
-					_, err = testClient.K8sClient.CoreV1().Pods(OtherTestNamespace).Create(context.Background(), pod2, metav1.CreateOptions{})
-					Expect(err).ToNot(HaveOccurred())
-
-					normalizedMAC, err := net.ParseMAC(sharedMAC)
-					Expect(err).ToNot(HaveOccurred())
-
-					pods := []podReference{
-						{pod1.Namespace, pod1.Name},
-						{pod2.Namespace, pod2.Name},
-					}
-					refs := []collisionRef{
-						podRef(pod1.Namespace, pod1.Name),
-						podRef(pod2.Namespace, pod2.Name),
-					}
-
-					waitForPodsRunning(pods)
-					expectPodMACCollisionEvents(normalizedMAC.String(), refs)
-					expectMACCollisionGauge(normalizedMAC.String(), len(refs))
-				})
 			})
 
 			Context("when Pod collision detection is disabled", func() {

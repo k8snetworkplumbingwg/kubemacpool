@@ -108,6 +108,8 @@ spec:
 ...
 ```
 
-**Note:** Due to current [issue](https://github.com/k8snetworkplumbingwg/kubemacpool/issues/140), you may encounter 
-issues when starting the VirtualMachine. A suggested workaround is to disable the MAC address allocation for Pods in your namespace. For more information
-see [Kubemacpool Opt-Modes](./opt-modes.md)
+**Note:** VM allocation is unchanged, but KubeMacPool no longer tracks Pod MACs
+in its allocation pool. A VM may therefore receive a MAC already used by a Pod.
+Post-creation collision detection reports such collisions only when the Pod MAC
+is specified in its `k8s.v1.cni.cncf.io/networks` annotation and both
+[resource collision switches](collision-detection.md) are enabled.
